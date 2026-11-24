@@ -54,14 +54,35 @@ class ClassicalExtractor(FeatureExtractor, ABC): # для извлечения �
 
 class CnnExtractorBase(FeatureExtractor, ABC): # для извлечения дескрипторов с CNN моделей
 
-    def __init__(self, device: str = "cpu", size_image: tuple[int, int] = (224, 224)):
-        self._device = device
-        self._size_image = size_image #@todo сделать проверку на размер изображения, чтобы он был кратен 32, так как CNN модели требуют фиксированный размер входного изображения
-        self._model = self._build_model().to(self._device).eval() # создаем модель и переводим ее в режим оценки, чтобы отключить обучение и градиенты
+    def __init__(self, device="auto", size_image=(224, 224)):
+        if size_image[0] % 32 or size_image[1] % 32:
+            raise ValueError(f"size_image должен быть кратен 32, получено {size_image}")
+        self._device = self._choosing_device(device)
+        self._size_image = size_image
+        self._model = self._build_model().to(self._device).eval()
+        self._descriptors_size = None
+        
+    @staticmethod
+    def _choosing_device(device: str) -> torch.device:
+        if device == "auto":
+            device = "cuda" if torch.cuda.is_available() else "cpu"
+        elif device.startswith("cuda") and not torch.cuda.is_available():
+            logger.warning("CUDA недоступна, используется CPU")
+            device = "cpu"
+        return torch.device(device)
+
+
 
     @abstractmethod
     def _build_model(self):
         pass
+
+    @property
+    def descriptor_size(self) -> int:
+        if self._descriptors_size is None: # если дексрипторы еще не были созданы, прогоняем всю процедуру на нулевых данных
+            dummy = np.zeros((self._size_image[1], self._size_image[0], 3), dtype=np.uint8)
+            self.detect_and_compute(dummy)
+        return self._descriptors_size
 
     def _normalize(self, img: np.ndarray) -> torch.Tensor:
         """ Нормализует изображение и преобразует его в тензор, который можно передавать в модель.
@@ -69,6 +90,10 @@ class CnnExtractorBase(FeatureExtractor, ABC): # для извлечения д�
         Returns:
             _type_: Тензор, который можно передавать в модель.
         """
+        if img.ndim == 2:
+            img = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+        elif img.shape[2] == 4:
+            img = cv2.cvtColor(img, cv2.COLOR_BGRA2BGR)
 
         resized_img = cv2.resize(img, self._size_image, interpolation=cv2.INTER_CUBIC) # изменяем размер изображения на 224x224, так как CNN модели требуют фиксированный размер входного изображения
         blob = cv2.dnn.blobFromImage(
@@ -88,7 +113,8 @@ class CnnExtractorBase(FeatureExtractor, ABC): # для извлечения д�
             raise ValueError("Изображение не может быть None")
 
         normalized_img = self._normalize(img)
-        feature_map = self._model(normalized_img) # передаем изображение в модель и получаем карту признаков (1, C, H, W), где C - количество каналов, H - высота, W - ширина
+        with torch.inference_mode():
+            feature_map = self._model(normalized_img) # передаем изображение в модель и получаем карту признаков (1, C, H, W), где C - количество каналов, H - высота, W - ширина
 
         if feature_map.ndim != 4:
             raise ValueError(f"Ожидается 4-мерный тензор, получен {feature_map.ndim}-мерный тензор")
@@ -96,7 +122,31 @@ class CnnExtractorBase(FeatureExtractor, ABC): # для извлечения д�
         
         channel = feature_map.shape[1] # количество каналов в карте признаков
         descriptors = feature_map[0].permute(1,2,0).reshape(-1, channel) # меняем порядок осей с (C, H, W) на (H, W, C) и преобразуем в двумерный массив (N, C), где N - количество точек, C - количество каналов
-        descriptors = descriptors.cpu().numpy().astype(np.float32) # переводим тензор в numpy массив и меняем тип данных на float32
+        descriptors = descriptors.cpu().numpy().astype(np.float32, copy = False) # переводим тензор в numpy массив и меняем тип данных на float32
+
+
+        # нормируем для k-means
+        row_norms = np.linalg.norm(descriptors, axis=1, keepdims=True) + 1e-07 # считаем норму по каждой строке axis = 1 
+        descriptors = descriptors / row_norms # нормируем дескрипторы, они представляют единичную сферу 2049 мерную)
+
+        self._descriptors_size = channel
+
+        # создание синтетических keypoints
+        h, w = img.shape[:2]
+        fh, fw = feature_map.shape[2], feature_map.shape[3]
+        scale_h, scale_w = h/fh, w/fw
+
+        keypoints = [] # по одной точке в центре каждой ячейки на исходном изображении 
+        for i in range(fh):
+            for j in range(fw):
+                x = (j + 0.5) * scale_w
+                y = (i + 0.5) * scale_h
+                size = min(scale_w, scale_h)
+                kp = cv2.KeyPoint(x, y, size)
+                keypoints.append(kp)
+
+        return keypoints, descriptors
+
 
         
         
@@ -161,9 +211,16 @@ class KAZEExtractor(ClassicalExtractor):
 
 
 class ResNet50Extractor(CnnExtractorBase):
-    pass
+    def _build_model(self):
+        base = resnet50(weights=ResNet50_Weights.DEFAULT)
+        return torch.nn.Sequential(
+            base.conv1, base.bn1, base.relu, base.maxpool,
+            base.layer1, base.layer2, base.layer3, base.layer4,
+        )
 
 class MobileNetV3Extractor(CnnExtractorBase):
-    pass
+    def _build_model(self):
+        base = mobilenet_v3_large(weights=MobileNet_V3_Large_Weights.DEFAULT)
+        return base.features
         
         
