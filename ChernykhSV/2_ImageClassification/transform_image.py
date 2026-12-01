@@ -1,6 +1,10 @@
+"""Извлечение дескрипторов из изображений и из моделей."""
+
 from abc import ABC,  abstractmethod
 import cv2
 import numpy as np
+import logging
+
 
 import torch
 from torchvision.models import (
@@ -11,10 +15,13 @@ from torchvision.models import (
 )
 from torchvision.models.feature_extraction import create_feature_extractor
 
+logger = logging.getLogger(__name__)
+
+
 class FeatureExtractor(ABC):
 
     @abstractmethod
-    def detect_and_compute():
+    def detect_and_compute(self):
         return
 
     @classmethod
@@ -149,12 +156,6 @@ class CnnExtractorBase(FeatureExtractor, ABC): # для извлечения д�
 
 
         
-        
-
-
-
-
-    
     
 
 
@@ -168,7 +169,7 @@ class SIFTExtractor(ClassicalExtractor): # Извлекает визуальны
 
     def detect_and_compute(self, img: np.ndarray) -> tuple[list, np.ndarray]:
         """
-        Используя SIFT вычисляет дескрипторы изображени.
+        Используя SIFT вычисляет дескрипторы изображения. 
 
         Args:
             img (np.ndarray): входное изображение, gray или BGR формат.
