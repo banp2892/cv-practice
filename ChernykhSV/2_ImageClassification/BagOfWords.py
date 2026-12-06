@@ -77,7 +77,7 @@ class BoW():
             Подавать на вход будем сразу все матрицы всех изображений.
 
         Returns:
-            np.ndarray: _description_
+            np.ndarray: (n_clusters, n_features). строка i - координаты центра кластера с номером i.
         """
 
         # отфильтруем пустые пары:
@@ -95,7 +95,7 @@ class BoW():
                 d = d[idx]
             parts.append(d)
         all_descriptors = np.vstack(parts).astype(np.float32, copy=False)
-        
+
 
 
         # если картинок мало, а max_descriptors много. прореживаем all_descriptors
@@ -140,6 +140,38 @@ class BoW():
         )
         return self._cluster_centers
 
+    def calculate_histogram(self, descriptors: np.ndarray) -> np.ndarray: 
+        """Получает на вход дескрипторы одного изображения. Определяет, к какому из центроидов ближе конкретный дексриптор.
+            Получаем массив меток - номера центроидов для каждого из дескрипторов входной картинки.
+            Считаем количество вхождений в этот массив меток номеров каждого из цетроидов.
+            На выходе получаем гистограмму (нормализованную): по оси абсцисс - номер класса (центроида), по оси ординат - количество дексрипторов картинки, которые относятся к этому классу (ближе всего к его центроиду).
+
+        Args:
+            descriptors (np.ndarray): матрица (N, D) дескрипторов одного изображения
+
+        Returns:
+            np.ndarray: нормализованная гистограмма длины K, высоты не больше 1.
+        """
+        # проверка на построение словаря
+        if self.kmeans is not None:
+            raise RuntimeError("Словарь еще не построен.")
+
+        # построение гистограммы, если дескрипторов нет
+        if len(descriptors) == 0 or descriptors is None:
+            return np.zeros(self.vocab_size, dtype=np.float32) # ndarray заполненный нулями, размером равным числу k классов.
+
+        # определение ближайшего центроида
+        words = self.kmeans.predict(descriptors.astype(np.float32))
+
+        # сколько дескрипторов и к какому центроиду относятся
+        counts = np.bincount(words, minlength=self.vocab_size) # всего k центроидов (=self.vocab_size)
+
+        # нормализация L1
+        total = counts.sum()
+        if total == 0:
+            return np.zeros(self.vocab_size, dtype=np.float32)
+        else:
+            return (counts / total).astype(np.float32)
 
 
         
