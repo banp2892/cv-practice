@@ -1,21 +1,5 @@
+"""Основной файл запуска программы."""
 import argparse # для command-line interface
-import os
-import cv2 as cv
-
-import transform_image
-
-def show_image(winname: str, image) -> None: # функция для отображения изображения в отдельном окне, winname - название окна, image - изображение
-    cv.imshow(winname, image)
-    cv.waitKey(0)
-    cv.destroyAllWindows()
-
-def read_image(input_path):
-    if not input_path:
-        raise ValueError("Путь пустой")
-    image = cv.imread(input_path) # функция для чтения изображения из файла, возвращает None если не удалось прочитать
-    if image is None:
-        raise FileNotFoundError(f"Не удалось прочитать файл: {input_path}")
-    return image
 
 
 

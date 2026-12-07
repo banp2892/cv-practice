@@ -1,6 +1,7 @@
 """Словарь визуальных слов"""
 
 
+import joblib
 import numpy as np
 import logging
 
@@ -55,23 +56,22 @@ class BoW():
                 f"Доступны: {sorted(CLASSIFIERS)}"
             )
 
-        
+        # имя экстрактора — для save_model/load_model
+        self.extractor_name = extractor
         self.extractor = FeatureExtractor.create(extractor)
 
         self.vocab_size = vocab_size
         self.max_descriptors = max_descriptors
-        
+        self.classifier_name = classifier
         self.random_state = random_state
 
+        # заполняется по мере вызовов
         self._descriptors_size: int | None = None
-
-        self._cluster_centers: np.ndarray | None = None # координаты центров классов по строкам. (n_clusters, n_features)
-        self.kmeans: MiniBatchKMeans | None = None 
-
-        self.classifier_name = classifier
+        self._cluster_centers: np.ndarray | None = None
+        self.kmeans: MiniBatchKMeans | None = None
+        self.classifier = None
         self._label_encoder: LabelEncoder | None = None
         self._class_names: list[str] | None = None
-        self.classifier = None
 
 
     def build_vocabulary(self, descriptor_list: list[np.ndarray]) -> np.ndarray:
@@ -115,7 +115,7 @@ class BoW():
 
         # запоминаем размерность дескриптора
         self._descriptors_size = all_descriptors.shape[1]
-        logger.info( #@todo добавить инициализацию logger`a в начале.
+        logger.info(
             "Обучение словаря: %d дескрипторов, D=%d, K=%d",
             len(all_descriptors), self._descriptors_size, self.vocab_size
         )
@@ -134,11 +134,10 @@ class BoW():
             max_no_improvement=10,
             random_state=self.random_state
         )
-        start_time = time.time()
-        t_mini_batch = time.time() - start_time
+        start_time = time.perf_counter()
         self.kmeans.fit(all_descriptors) # запуск kmeans
-
-        self._cluster_centers = self.kmeans.cluster_centers.astype(np.float32, copy=False) #  (n_clusters, n_features) (200,128) 
+        t_mini_batch = time.perf_counter() - start_time
+        self._cluster_centers = self.kmeans.cluster_centers_.astype(np.float32, copy=False) #  (n_clusters, n_features) (200,128) 
 
         logger.info(
         "Словарь обучен за %.1f с: %s",
@@ -147,23 +146,27 @@ class BoW():
         return self._cluster_centers
 
     def calculate_histogram(self, descriptors: np.ndarray) -> np.ndarray: 
-        """Получает на вход дескрипторы одного изображения. Определяет, к какому из центроидов ближе конкретный дексриптор.
-            Получаем массив меток - номера центроидов для каждого из дескрипторов входной картинки.
-            Считаем количество вхождений в этот массив меток номеров каждого из цетроидов.
-            На выходе получаем гистограмму (нормализованную): по оси абсцисс - номер класса (центроида), по оси ординат - количество дексрипторов картинки, которые относятся к этому классу (ближе всего к его центроиду).
+        """Получает на вход дескрипторы одного изображения. Определяет, к какому из центроидов ближе каждый дескриптор.
+            Строит массив меток - номера центроидов для каждого дескриптора входной картинки.
+            Считает количество вхождений каждого номера центроида в этот массив.
+            На выходе - нормализованная гистограмма: по оси абсцисс номер класса (центроида),
+            по оси ординат - доля дескрипторов картинки, относящихся к этому классу.
 
         Args:
-            descriptors (np.ndarray): матрица (N, D) дескрипторов одного изображения
+            descriptors (np.ndarray): матрица (N, D) дескрипторов одного изображения.
 
+        Raises:
+            RuntimeError:  если словарь не построен (не вызван build_vocabulary).
+            
         Returns:
-            np.ndarray: нормализованная гистограмма длины K, высоты не больше 1.
+            np.ndarray: L1-нормализованная гистограмма (K,) float32. Сумма элементов = 1 (или 0, если дескрипторов не было).
         """
         # проверка на построение словаря
-        if self.kmeans is not None:
+        if self.kmeans is None:
             raise RuntimeError("Словарь еще не построен.")
 
         # построение гистограммы, если дескрипторов нет
-        if len(descriptors) == 0 or descriptors is None:
+        if descriptors is None or len(descriptors) == 0:
             return np.zeros(self.vocab_size, dtype=np.float32) # ndarray заполненный нулями, размером равным числу k классов.
 
         # определение ближайшего центроида
@@ -180,80 +183,165 @@ class BoW():
             return (counts / total).astype(np.float32)
 
 
-def calculate_histograms(self, descriptor_list: list[np.ndarray]) -> np.ndarray:
-    """Строит матрицу BoW-гистограмм для списка изображений.
+    def calculate_histograms(self, descriptor_list: list[np.ndarray]) -> np.ndarray:
+        """Строит матрицу BoW-гистограмм для списка изображений.
 
-    Args:
-        descriptor_list (list[np.ndarray]): список матриц (N_i, D) — по одной на изображение.
+        Args:
+            descriptor_list (list[np.ndarray]): список матриц (N_i, D) — по одной на изображение.
 
-    Returns:
-        np.ndarray: матрица (M, K) float32 — по одной гистограмме в строке.
-    """
-    return np.vstack([self.calculate_histogram(d) for d in descriptor_list])
+        Returns:
+            np.ndarray: матрица (M, K) float32 — по одной гистограмме в строке.
+        """
+        return np.vstack([self.calculate_histogram(d) for d in descriptor_list])
 
-def train(self, histograms: np.ndarray, labels: list[str] | np.ndarray) -> None:
-    """Получает на вход гистограммы и их разметку. Обучает классификатор на этих данных.
+    def train(self, histograms: np.ndarray, labels: list[str] | np.ndarray) -> None:
+        """Получает на вход гистограммы и их разметку. Обучает классификатор на этих данных.
 
-
-    Args:
-        histograms (np.ndarray): матрица (M,K) гистограмм обучающей выборки. M - число картинок, K - число визуальных слов.
-        labels (list[str] | np.ndarray): метки классов.
-    """
-    # проверк входных данных (гистограммы, разметка)
-    if histograms.ndim != 2 or histograms.shape[1] != self.vocab_size:
-        raise ValueError(f"Ожидалось гистограммы (M,{self.vocab_size}), получено: (M,{histograms.shape[1]})")
-    if len(histograms) == 0:
-            raise ValueError(f"Число гистограмм = 0!")
-    if len(histograms) != len(labels):
-        raise ValueError(f"Число гистограмм не совпадает с числом меток: {len(histograms)} != {len(labels)}")
-
-    # кодирование меток числами от 0 до n_classes-1
-    self._label_encoder = LabelEncoder() 
-    encoder_labels = self._label_encoder.fit_transform(labels) # разделяем на классы и трансвормируем в числа [ 1, 1, 2, 1, ...] (разные числа <=> разные классы)
-    self._class_names  = list(self._label_encoder.classes_)
-
-    # создаем классификатор из фабрики
-    self.classifier = CLASSIFIERS[self.classifier_name](self.random_state)
-
-    # обучаем классификатор
-    logger.info("Обучаем классификатор %r, %d гистограмм, %d классов.", self.classifier_name, len(histograms), len(self._class_names ))
-    self.classifier.fit(histograms.astype(np.float32, copy=False), encoder_labels)
-    logger.info("Классификатор обучен. Классы: %s", self._class_names)
-
-def predict(self, histograms: np.ndarray) -> list[str] | str:
-    """Получает на вход гистограмму изображения или несколько гистограмм изображений. Используя классификатор предсказвыает то, к какому классу относятся изображения.
-
-    Args:
-        histograms (np.ndarray): гистограммы одной или нескольких картинок:
-                       - (K,)   - одна картинка,
-                       - (M, K) - M картинок.
-
-    Returns:
-        list[str] | str: имя класса (если вход (K,)) или список имён (если вход (M, K)).
-    """
-    # проверяем, существует ли классификатор
-    if self.classifier is None:
-        raise RuntimeError("Классификатор не обучен, нужно вызвать train перед predict!")
-
-    # проверяем, какой размерности пришел вход
-    single = histograms.ndim == 1
-    if single:
-        histograms = histograms[None, :] # добавляем новую ось (K,) -> (1, K)
-
-    # проверка формы
-    if histograms.ndim != 2 or histograms.shape[1]!= self.vocab_size:
-        raise ValueError(
-                        f"Ожидались гистограммы (M, {self.vocab_size}), "
-                        f"получено {histograms.shape}"
-                        )
-
-    # предсказание: числа 0..K-1 -> имена классов
-    encoded = self.classifier.predict(histograms.astype(np.float32, copy=False))
-    names = self._label_encoder.inverse_transform(encoded).tolist() # np.ndarray -> list[str]
-
-    return names[0] if single else names
+        Args:
+            histograms (np.ndarray): матрица (M, K) гистограмм обучающей выборки.
+                                    M - число картинок, K - число визуальных слов.
+            labels (list[str] | np.ndarray): метки классов, (M,) - строки или числа.
 
 
-    
+        Raises:
+            ValueError: если форма histograms не (M, K)
+            ValueError: если M == 0
+            ValueError: если len(histograms) != len(labels)
+        """
+        # проверк входных данных (гистограммы, разметка)
+        if histograms.ndim != 2 or histograms.shape[1] != self.vocab_size:
+            raise ValueError(f"Ожидалось гистограммы (M,{self.vocab_size}), получено: (M,{histograms.shape[1]})")
+        if len(histograms) == 0:
+                raise ValueError("Число гистограмм = 0!")
+        if len(histograms) != len(labels):
+            raise ValueError(f"Число гистограмм не совпадает с числом меток: {len(histograms)} != {len(labels)}")
 
+        # кодирование меток числами от 0 до n_classes-1
+        self._label_encoder = LabelEncoder() 
+        encoder_labels = self._label_encoder.fit_transform(labels) # разделяем на классы и трансвормируем в числа [ 1, 1, 2, 1, ...] (разные числа <=> разные классы)
+        self._class_names  = list(self._label_encoder.classes_)
+
+        # создаем классификатор из фабрики
+        self.classifier = CLASSIFIERS[self.classifier_name](self.random_state)
+
+        # обучаем классификатор
+        logger.info("Обучаем классификатор %r, %d гистограмм, %d классов.", self.classifier_name, len(histograms), len(self._class_names ))
+        self.classifier.fit(histograms.astype(np.float32, copy=False), encoder_labels)
+        logger.info("Классификатор обучен. Классы: %s", self._class_names)
+
+    def predict(self, histograms: np.ndarray) -> list[str] | str:
+        """Получает на вход гистограмму изображения или несколько гистограмм изображений. Используя классификатор предсказвыает то, к какому классу относятся изображения.
+
+        Args:
+            histograms (np.ndarray): гистограммы одной или нескольких картинок:
+                        - (K,)   - одна картинка,
+                        - (M, K) - M картинок.
+
+        Returns:
+            list[str] | str: имя класса (если вход (K,)) или список имён (если вход (M, K)).
+        """
+        # проверяем, существует ли классификатор
+        if self.classifier is None:
+            raise RuntimeError("Классификатор не обучен, нужно вызвать train перед predict!")
+
+        # проверяем, какой размерности пришел вход
+        single = histograms.ndim == 1
+        if single:
+            histograms = histograms[None, :] # добавляем новую ось (K,) -> (1, K)
+
+        # проверка формы
+        if histograms.ndim != 2 or histograms.shape[1]!= self.vocab_size:
+            raise ValueError(
+                            f"Ожидались гистограммы (M, {self.vocab_size}), "
+                            f"получено {histograms.shape}"
+                            )
+
+        # предсказание: числа 0..K-1 -> имена классов
+        encoded = self.classifier.predict(histograms.astype(np.float32, copy=False))
+        names = self._label_encoder.inverse_transform(encoded).tolist() # np.ndarray -> list[str]
+
+        return names[0] if single else names
+
+    def save_model(self, path_to_save: str | None) -> None:
+        """Сохраняет обученную модель (словарь + классификатор + настройки) в файл.
+
+        Args:
+            path_to_save (str | None): путь к файлу (например, "model.joblib").
+
+        Raises:
+            RuntimeError: если словарь не построен или классификатор не обучен.
+        """
+
+        # проверяем, что есть что сохранять
+        if self.kmeans is None:
+            raise RuntimeError("Словарь не построен: нечего сохранять")
+        if self.classifier is None:
+            raise RuntimeError("Классификатор не обучен: вызовите train перед save_model")
+
+        # собираем всё состояние в словарь
+        state = {
+            "format_version": 1,
+            "extractor_name": self.extractor_name,
+            "vocab_size": self.vocab_size,
+            "max_descriptors": self.max_descriptors,
+            "classifier_name": self.classifier_name,
+            "random_state": self.random_state,
+            "descriptors_size": self._descriptors_size,
+            "cluster_centers": self._cluster_centers,
+            "kmeans": self.kmeans,
+            "classifier": self.classifier,
+            "label_encoder": self._label_encoder,
+            "class_names": self._class_names,
+        }
+
+        # сохраняем через joblib
+        joblib.dump(state, path_to_save, compress=3)
+        logger.info("Модель сохранена: %s", path_to_save)
+
+        
+    @classmethod # у нас еще нет объекта, мы создаем его. поэтому не self, а cls.
+    def load_model(cls, path_to_load: str) -> "BoW":
+        """Загружает модель (словарь + классификатор + настройки) из файла.
+
+        Args:
+            path_to_load (str): путь к файлу, сохранённому через save_model.
+
+        Raises:
+            ValueError: если версия формата не поддерживается.
+
+        Returns:
+            BoW: готовый объект BoW с восстановленным состоянием.
+        """
+        # чтаем состояние из файла
+        state = joblib.load(path_to_load)
+
+        # проверяем версию формата
+        if state.get("format_version") != 1:
+            raise ValueError(
+                f"Неподдерживаемая версия формата: {state.get('format_version')}"
+            )
+
+        # создаём объект
+        model = cls(
+            extractor=state["extractor_name"],
+            vocab_size=state["vocab_size"],
+            max_descriptors=state["max_descriptors"],
+            classifier=state["classifier_name"],
+            random_state=state["random_state"],
+        )
+
+        # восстанавливаем поля состояния
+        model._descriptors_size = state["descriptors_size"]
+        model._cluster_centers = state["cluster_centers"]
+        model.kmeans = state["kmeans"]
+        model.classifier = state["classifier"]
+        model._label_encoder = state["label_encoder"]
+        model._class_names = state["class_names"]
+
+        logger.info(
+            "Модель загружена: %s (экстрактор %s, K=%d, классов %d)",
+            path_to_load, model.extractor_name, model.vocab_size,
+            len(model._class_names) if model._class_names else 0,
+        )
+        return model
 

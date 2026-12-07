@@ -202,7 +202,7 @@ def __init__(
 2. Проверка, что `M > 0`, иначе `ValueError`.
 3. Проверка `len(histograms) == len(labels)`, иначе `ValueError`.
 4. Кодирование меток: `self._label_encoder = LabelEncoder()`, `fit_transform(labels)` переводит строки в числа `0..C-1`.
-5. Сохранение имён классов в `self._class_names = list(self._label_encoder.classes_)` (алфавитный порядок).
+5. Сохранение имен классов в `self._class_names = list(self._label_encoder.classes_)` (алфавитный порядок).
 6. Создание классификатора из фабрики: `self.classifier = CLASSIFIERS[self.classifier_name](self.random_state)`.
 7. Обучение: `self.classifier.fit(histograms.astype(np.float32, copy=False), encoded_labels)`.
 
@@ -219,13 +219,261 @@ def __init__(
 `Порядок действий:`
 1. Проверка, что классификатор обучен: `self.classifier is not None`, иначе `RuntimeError`.
 2. Запоминание, был ли вход одномерным: `single = histograms.ndim == 1`.
-3. Приведение к 2D: если `single`, то `histograms[None, :]` превращает `(K,)` в `(1, K)` (sklearn ждёт 2D).
+3. Приведение к 2D: если `single`, то `histograms[None, :]` превращает `(K,)` в `(1, K)`.
 4. Проверка формы: `histograms.ndim == 2` и `histograms.shape[1] == K`, иначе `ValueError`.
 5. Предсказание: `self.classifier.predict(histograms.astype(np.float32, copy=False))` возвращает `(M,)` меток `0..C-1`.
 6. Обратное кодирование: `self._label_encoder.inverse_transform(encoded).tolist()` переводит числа в имена классов.
 7. Если `single` - вернуть первое имя, иначе весь список.
 
 ==🔴Возвращает==: `str` - имя класса (если вход `(K,)`) или `list[str]` - список имён длины `M` (если вход `(M, K)`).
+
+###### ==🟢`save_model(path_to_save)`==:
+Сохраняет обученную модель (словарь визуальных слов, классификатор и настройки) в файл через `joblib` со сжатием.
+
+`Вход:`
+- `path_to_save` - путь к файлу (например, `"model.joblib"`).
+
+`Порядок действий:`
+1. Проверка, что словарь построен: `self.kmeans is not None`, иначе `RuntimeError`.
+2. Проверка, что классификатор обучен: `self.classifier is not None`, иначе `RuntimeError`.
+3. Сборка словаря `state` со всеми полями: `format_version`, `extractor_name`, `vocab_size`, `max_descriptors`, `classifier_name`, `random_state`, `descriptors_size`, `cluster_centers`, `kmeans`, `classifier`, `label_encoder`, `class_names`.
+4. Сохранение: `joblib.dump(state, path_to_save, compress=3)`.
+5. Логирование пути сохранения.
+
+==🔴Возвращает==: `None`. Результат - файл на диске, содержащий всё состояние модели для последующей загрузки через `load_model`.
+
+###### ==🟢`load_model(cls, path_to_load)`==:
+Загружает модель (словарь визуальных слов, классификатор и настройки) из файла, сохранённого через `save_model`. Восстанавливает объект `BoW`, готовый к предсказанию. Вызывается на классе (`BoW.load_model(...)`), а не на объекте, потому что объекта ещё нет - он создаётся внутри.
+
+`Вход:`
+- `path_to_load` - путь к файлу, сохранённому через `save_model`.
+
+`Порядок действий:`
+1. Чтение состояния из файла: `state = joblib.load(path_to_load)`.
+2. Проверка версии формата: `state["format_version"] == 1`, иначе `ValueError`.
+3. Создание объекта через `cls(...)` с настройками из `state`: `extractor`, `vocab_size`, `max_descriptors`, `classifier`, `random_state`. При этом `__init__` сам создаёт экстрактор по имени через `FeatureExtractor.create` (т.к. хранится только имя экстрактора).
+4. Восстановление полей состояния из `state`: `_descriptors_size`, `_cluster_centers`, `kmeans`, `classifier`, `label_encoder`, `_class_names`.
+5. Логирование: путь, имя экстрактора, K, число классов.
+
+==🔴Возвращает==: `BoW` - готовый объект с восстановленным состоянием, способный выполнять `calculate_histogram`, `predict` и `save_model` без повторного обучения.
+
+### ==visualization.py‎==
+В файле `visualization.py‎` реализованы функции, которые отображают гистограммы и изображения.
+##### ==🟢Функции:==
+
+###### ==🟢`_finish_figure(figure, save_path, show)`==:
+Внутренний helper. Завершает работу с фигурой: сохраняет, показывает или закрывает.
+
+`Вход:`
+- `figure` - объект `matplotlib.figure.Figure`;
+- `save_path` - путь для сохранения (если `None` - не сохранять);
+- `show` - показывать ли в окне (`bool`).
+
+`Порядок действий:`
+1. Если `save_path is not None` - `figure.savefig(save_path)`.
+2. Если `show` - `plt.show()`.
+3. Всегда `plt.close(figure)` - освобождение памяти (защита от утечки при массовой генерации).
+
+==🔴Возвращает==: `None`.
+
+###### ==🟢`plot_histogram(histogram, title, save_path, show)`==:
+Рисует BoW-гистограмму как столбчатую диаграмму.
+
+`Вход:`
+- `histogram` - вектор `(K,)` `float32`, сумма = 1;
+- `title` - заголовок графика (по умолчанию `"BoW-гистограмма"`);
+- `save_path` - путь для сохранения (по умолчанию `None` - не сохранять);
+- `show` - показывать ли в окне (по умолчанию `False`).
+
+`Порядок действий:`
+1. Создать фигуру `figsize=(10, 4)`.
+2. `axis.bar(...)` - столбцы шириной `1.0` (без зазоров между ними - для `K=200` смотрится лучше).
+3. Подписи осей: "Номер визуального слова" (X), "Частота" (Y), заголовок `title`.
+4. `axis.set_xlim(-0.5, K - 0.5)` - убирает зазоры по краям.
+5. Вызов `_finish_figure(...)`.
+
+==🔴Возвращает==: `None`. Результат - сохранённый файл (если `save_path`) или показанное окно (если `show=True`).
+
+###### ==🟢`visualize_image_with_histogram(image, histogram, predicted_class, keypoints, save_path, show)`==:
+Показывает изображение и его BoW-гистограмму рядом.
+
+`Вход:`
+- `image` - BGR-изображение (`cv2.imread`);
+- `histogram` - вектор `(K,)` `float32`;
+- `predicted_class` - предсказанный класс (строка), опционально (по умолчанию `None` - без подписи);
+- `keypoints` - `list[cv2.KeyPoint]` для рисования точек поверх изображения, опционально;
+- `save_path` - путь для сохранения (по умолчанию `None`);
+- `show` - показывать ли в окне (по умолчанию `False`).
+
+`Порядок действий:`
+1. `cv2.cvtColor(image, cv2.COLOR_BGR2RGB)` - BGR → RGB (matplotlib ждёт RGB).
+2. Если `keypoints is not None` - `cv2.drawKeypoints(...)` рисует зелёные круги поверх (для SIFT - реальные особые точки, для CNN - синтетическая сетка).
+3. Создать фигуру `1×2`, `figsize=(14, 5)`, `width_ratios=[1, 1.4]` (гистограмма шире картинки - у неё 200 столбцов).
+4. Левая ось: `imshow(rgb)`, заголовок "Предсказанный класс: X" (если `predicted_class`), `axis("off")`.
+5. Правая ось: `bar(...)` столбцами `width=1.0`, подписи осей, `set_xlim(-0.5, K-0.5)`.
+6. Вызов `_finish_figure(...)`.
+
+==🔴Возвращает==: `None`. Результат - сохранённый файл или показанное окно.
+
+### ==`data_loader.py`==
+Интерфейс загрузчика данных и его наследник под датасет Landmarks. Отвечает за поиск изображений в файловой системе, сбор имён классов и возврат путей и меток для обучения и тестирования.
+
+#### ==🟢`class DataLoader(ABC)`==
+Абстрактный интерфейс загрузчика данных.
+
+##### ==🟢`class_names` (property):==
+Абстрактное свойство. Возвращает список имён классов в фиксированном порядке. Индекс в списке = метка класса.
+
+==🔴Возвращает==: `list[str]` - имена классов.
+
+###### ==🟢`load(split)`==:
+Абстрактный метод. Загружает разбиение датасета.
+
+`Вход:`
+- `split` - имя разбиения (`"trainval"` или `"test"`).
+
+==🔴Возвращает==: `tuple[list[str], list[int]]` - `(paths, labels)`: пути к изображениям и их метки (индексы в `class_names`).
+
+#### ==🔵`class LandmarksDataLoader(DataLoader)`==
+Загрузчик конкретного датасета - Landmarks. Ожидает структуру `<root>/<split>/<source>/<class>/<image>`.
+
+Структура:
+```text
+<root>/
+├── trainval/
+│   ├── NNSUDataset/
+│   │   ├── 01_Класс/
+│   │   │   ├── img1.jpg
+│   │   │   └── img2.jpg
+│   │   └── 02_Класс/...
+│   └── ExtDataset/...
+└── test/
+    └── ...
+```
+
+##### ==🟡Константы:==
+- `test_or_trainval` - `("test", "trainval")` - допустимые разбиения.
+- `ext_or_nnsu` - `("ExtDataset", "NNSUDataset")` - допустимые источники.
+
+##### ==🔵Конструктор:==
+```python
+def __init__(self, root: str, sources: tuple[str, ...] = ext_or_nnsu) -> None
+```
+`Вход:`
+- `root` - путь к корню датасета;
+- `sources` - кортеж источников.
+
+`Порядок действий:`
+1. Проверка `os.path.isdir(root)`, иначе `FileNotFoundError`.
+2. Проверка каждого `source` в `self.ext_or_nnsu`, иначе `ValueError` со списком допустимых.
+3. Сохранение `self.root = root` и `self.sources = list(sources)`.
+4. Вызов `self._collect_class_names()` - сбор классов со всех splits и sources.
+
+##### ==🟢Методы:==
+###### ==🟢`_collect_class_names()`==:
+Собирает имена классов (подпапок) со всех разбиений и всех источников. Используется в `__init__` для заполнения `self._class_names`.
+
+`Вход:` нет (метод экземпляра, использует `self.root`, `self.test_or_trainval`, `self.ext_or_nnsu`).
+
+`Порядок действий:`
+1. Создать пустое множество `names = set()` - для уникальных имён.
+2. Двойной цикл: `for split in self.test_or_trainval: for source in self.ext_or_nnsu:`.
+3. Для каждой пары `(split, source)` собрать путь `source_dir = os.path.join(self.root, split, source)`.
+4. Если папки нет (`not os.path.isdir(source_dir)`) - `continue` (пропустить).
+5. Для каждого элемента `os.listdir(source_dir)`: если это папка (`os.path.isdir(os.path.join(source_dir, name))`) - добавить имя в `set`.
+6. Проверка: если `names` пусто - `ValueError`.
+7. `sorted(names)` - фиксированный порядок (воспроизводимость меток).
+
+==🔴Возвращает==: `list[str]` - отсортированный список имён классов.
+
+###### ==🟢`class_names(property):`==
+Возвращает список имён классов, собранный в `__init__` через `_collect_class_names`. Оформлен как `@property`, чтобы обращение было `loader.class_names` (без скобок), как атрибут.
+
+`Вход:` нет (свойство экземпляра).
+
+`Порядок действий:`
+1. Вернуть сохранённый `self._class_names`.
+
+==🔴Возвращает==: `list[str]` - отсортированный список имён классов.
+
+###### ==🟢`load(split)`==:
+Собирает пути к изображениям и их метки для заданного разбиения.
+
+`Вход:`
+- `split` - имя разбиения: `"trainval"` или `"test"`.
+
+`Порядок действий:`
+1. Проверка `split in self.test_or_trainval`, иначе `ValueError` со списком допустимых.
+2. Инициализация `paths, labels = [], []`.
+3. Цикл по `self.sources`: собрать `source_dir = os.path.join(self.root, split, source)`. Если папки нет - `FileNotFoundError`.
+4. Цикл по классам: `for number_label, class_name in enumerate(self.class_names)`. Собрать `class_dir = os.path.join(source_dir, class_name)`. Если папки класса нет - `continue` (класс может быть не во всех источниках).
+5. Для каждого пути из `list_image_files(class_dir)`: `paths.append(path)`, `labels.append(number_label)`.
+6. Проверка: если `paths` пуст - `ValueError`.
+
+==🔴Возвращает==: `tuple[list[str], list[int]]` - `(paths, labels)`: `paths[i]` - путь к изображению, `labels[i]` - метка класса (`0..C-1`), индекс в `class_names`.
+
+
+### ==utils.py==
+В файле `utils.py` реализованы вспомогательные функции, используемые другими классами.
+##### ==🟡Константы:==
+- `IMAGE_EXTENSIONS` - кортеж допустимых расширений: `(".png", ".jpg", ".jpeg", ".bmp", ".webp")`. Единый источник правды о том, что считается изображением.
+
+##### ==🟢Функции:==
+
+###### ==🟢`show_image(winname, image)`==:
+Показывает изображение в отдельном окне OpenCV. Блокирует выполнение до нажатия клавиши.
+
+`Вход:`
+- `winname` - заголовок окна (строка);
+- `image` - изображение (`np.ndarray`).
+
+`Порядок действий:`
+1. `cv.imshow(...)` - открыть окно с изображением.
+2. `cv.waitKey(0)` - ждать нажатия любой клавиши.
+3. `cv.destroyAllWindows()` - закрыть все окна.
+
+==🔴Возвращает==: `None`.
+
+###### ==🟢`read_image(input_path)`==:
+Читает изображение из файла через OpenCV.
+
+`Вход:`
+- `input_path` - путь к файлу изображения.
+
+`Порядок действий:`
+1. Проверка: путь не пустой, иначе `ValueError`.
+2. `cv.imread(input_path)` - чтение изображения.
+3. Проверка: если `image is None` - `FileNotFoundError` (файл не найден или не декодируется).
+
+==🔴Возвращает==: `np.ndarray` - BGR-изображение.
+
+###### ==🟢`is_file_image(path_to_file)`==:
+Проверяет по расширению, является ли файл изображением.
+
+`Вход:`
+- `path_to_file` - путь к файлу.
+
+`Порядок действий:`
+1. `os.path.splitext(path_to_file)[1]` - извлечь расширение (`[1]` - второй элемент кортежа `(root, ext)`).
+2. `.lower()` - привести к нижнему регистру (чтобы `.JPG` тоже считалось).
+3. Проверить `ext in IMAGE_EXTENSIONS`.
+
+==🔴Возвращает==: `bool` - `True` если расширение в `IMAGE_EXTENSIONS`, иначе `False`.
+
+###### ==🟢`list_image_files(path_to_dir)`==:
+Находит все файлы-изображения в папке и возвращает список путей.
+
+`Вход:`
+- `path_to_dir` - путь к папке.
+
+`Порядок действий:`
+1. `sorted(os.listdir(path_to_dir))` - получить отсортированный список имён файлов (воспроизводимость).
+2. Для каждого файла: `os.path.join(path_to_dir, file)` - полный путь.
+3. Проверка `os.path.isfile(...)` - отсеять папки с «расширением».
+4. Проверка `is_file_image(...)` - отсеять не-изображения.
+5. Добавить в `paths`.
+
+==🔴Возвращает==: `list[str]` - отсортированный список полных путей к изображениям.
 
 
 
