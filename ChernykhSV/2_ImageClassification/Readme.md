@@ -12,7 +12,7 @@
 ### ==main.py==
 В файле `main.py` реализованы вспомогательные методы такие как: открытие изображения `show_image()`, чтение изображения `read_image()`, парсинг аргументов командной строки `cli_argument_parser()`.
 
-#### ==transform_image.py==
+### ==transform_image.py==
 В файле `transform_image.py` реализованы абстрактные классы и их наследники для извлечения локальных дескрипторов из изображений.
 - ==🔴классические методы OpenCV (SIFT, KAZE)== - находят особые точки и описывают их окружение;
 - ==🔴свёрточные нейронные сети (ResNet50, MobileNetV3-Large)== - используют карту признаков промежуточного слоя как набор локальных дескрипторов.
@@ -21,10 +21,10 @@
 #### ==class FeatureExtractor(ABC)==
 Абстрактный базовый класс, задающий интерфейс для всех экстракторов признаков.
 ##### ==🟢Методы:==
-###### `detect_and_compute(self, img):`
+###### ==🟢`detect_and_compute(self, img)`==:
 Абстрактный метод. Реализуется в классах-наследниках. Принимает изображение, возвращает кортеж `(keypoints, descriptors)`, где `keypoints` - список `cv2.KeyPoint`, `descriptors` - матрица `(N, D)` `float32`.
 
-###### `create(cls, method_name: str, **kwargs) -> "FeatureExtractor":`
+###### ==🟢`create(cls, method_name: str, **kwargs) -> "FeatureExtractor"`==:
 Фабричный метод (classmethod). Создаёт экземпляр нужного экстрактора по его имени.
 - `method_name` - имя метода: `"sift"`, `"kaze"`, `"resnet50"`, `"mobilenet_v3"` (регистр не важен);
 - `**kwargs` - параметры, передаваемые в конструктор выбранного класса.
@@ -34,9 +34,9 @@
 #### ==class ClassicalExtractor(FeatureExtractor, ABC)==
 Промежуточный абстрактный класс для классических методов OpenCV (SIFT, KAZE).
 ##### ==🟢Методы:==
-###### `_image_to_gray(cls, img: np.ndarray) -> np.ndarray`:
+###### ==🟢`_image_to_gray(cls, img: np.ndarray) -> np.ndarray`==:
 - если изображение уже 2D (`ndim == 2`) - возвращает без изменений;
-- иначе конвертирует BGR → GRAY через `cv2.cvtColor`.
+- иначе конвертирует BGR -> GRAY через `cv2.cvtColor`.
 ==🔴Возвращает==: `np.ndarray` - изображение в градациях серого.
 
 
@@ -48,40 +48,40 @@ def __init__(self, device="auto", size_image=(224, 224))
 ```
 - `device` - устройство PyTorch: `"auto"` (CUDA при наличии, иначе CPU), `"cpu"`, `"cuda"`;
 - `size_image` - размер входного изображения `(H, W)`. Должен быть кратен 32, иначе `ValueError`.
-##### ==🟡Атрибуты:==
+==🟡Атрибуты:==
 - `_device` - `torch.device` (CPU или CUDA);
 - `_size_image` - кортеж `(H, W)`;
 - `_model` - модель в режиме `eval()`, обрезанная до нужного слоя;
 - `_descriptors_size` - размерность дескриптора `C` (None до первого forward).
 
 ##### ==🟢Методы:==
-###### `_choosing_device`:
+###### ==🟢`_choosing_device`==:
 - `"auto"` - CUDA, если доступна, иначе CPU;
 - `"cuda"` при отсутствии CUDA - предупреждение в лог и переход на CPU.
 ==🔴Возвращает==: `torch.device` - выбранное устройство.
 
-###### `_build_model`:
+###### ==🟢`_build_model`==:
 Абстрактный метод. Реализуется в наследниках - возвращает модель `torchvision`, обрезанную до нужного слоя (без классификатора).
 ==🔴Возвращает==: `torch.nn.Module` - модель в режиме `eval()`.
 
-###### `descriptor_size` (property):
+###### ==🟢`descriptor_size`==:
 - если `_descriptors_size` ещё не вычислена - делает пробный forward на чёрном изображении;
 - сохраняет и возвращает результат.
 ==🔴Возвращает==: `int` - размерность дескриптора `C`.
 
-###### `_normalize`:
-- grayscale → BGR, RGBA → BGR (если нужно);
+###### ==🟢`_normalize`==:
+- grayscale -> BGR, RGBA -> BGR (если нужно);
 - `cv2.resize` до `size_image` с бикубической интерполяцией;
-- `cv2.dnn.blobFromImage` - BGR→RGB, `/255`, HWC→NCHW одной функцией;
+- `cv2.dnn.blobFromImage` - BGR->RGB, `/255`, HWC->NCHW одной функцией;
 - нормализация по ImageNet: `mean=(0.485, 0.456, 0.406)`, `std=(0.229, 0.224, 0.225)`.
 ==🔴Возвращает==: `torch.Tensor` формы `(1, 3, H, W)` на нужном устройстве.
 
-###### `detect_and_compute`:
+###### ==🟢`detect_and_compute`==:
 - проверяет `img is not None`;
-- `_normalize` → тензор;
-- forward pass в `torch.inference_mode()` → карта `(1, C, H', W')`;
+- `_normalize` -> тензор;
+- forward pass в `torch.inference_mode()` -> карта `(1, C, H', W')`;
 - проверяет, что карта 4D;
-- `permute(1,2,0).reshape(-1, C)` → матрица `(H'*W', C)`;
+- `permute(1,2,0).reshape(-1, C)` -> матрица `(H'*W', C)`;
 - L2-нормализация каждой строки (оставляет направление, дескрипторы распределены по единичной сфере);
 - создаёт синтетические keypoints - по одному в центре каждой ячейки карты, в координатах исходного изображения.
 ==🔴Возвращает==: `(keypoints, descriptors)`, где `descriptors` - `np.ndarray` формы `(H'*W', C)` `float32`.
@@ -92,7 +92,8 @@ def __init__(self, device="auto", size_image=(224, 224))
 без параметров, создаёт `cv2.KAZE_create()`.
 
 ##### ==🟢Методы:==
-###### `detect_and_compute`:
+###### ==🟢`detect_and_compute`==:
+`Порядок действий:`
 - конвертирует в grayscale;
 - вызывает `detectAndCompute`;
 - если точек нет - возвращает пустую матрицу `(0, 64)` `float32`.
@@ -102,18 +103,20 @@ def __init__(self, device="auto", size_image=(224, 224))
 #### ==class ResNet50Extractor(CnnExtractorBase)==
 Извлечение признаков с выхода `layer4` модели ResNet50 (ImageNet-weights).
 ##### ==🟢Методы:==
-###### `_build_model:`
+###### ==🟢`_build_model`==:
+`Порядок действий:`
 - загружает `resnet50(weights=ResNet50_Weights.DEFAULT)`;
 - возвращает `nn.Sequential`, включающий `conv1, bn1, relu, maxpool, layer1..layer4`. Всё, кроме `avgpool` и `fc`.
-==🔴Возвращает:== карта `(1, 2048, 7, 7)` при входе 224×224 → дескрипторы `(49, 2048)`.
+==🔴Возвращает:== карта `(1, 2048, 7, 7)` при входе 224×224 -> дескрипторы `(49, 2048)`.
 
 #### ==class MobileNetV3Extractor(CnnExtractorBase)==
 Извлечение признаков с последнего свёрточного блока MobileNetV3-Large.
 ##### ==🟢Методы:==
-###### `_build_model:`
+###### ==🟢`_build_model`==:
+`Порядок действий:`
 - загружает `mobilenet_v3_large(weights=MobileNet_V3_Large_Weights.DEFAULT)`;
 - возвращает `base.features` - всё свёрточное, без `.classifier`.
-==🔴Возвращает:== карта `(1, 960, 7, 7)` при входе 224×224 → дескрипторы `(49, 960)`.
+==🔴Возвращает:== карта `(1, 960, 7, 7)` при входе 224×224 -> дескрипторы `(49, 960)`.
 
 
 ---
@@ -156,11 +159,11 @@ def __init__(
 
 ##### ==🟢Методы:==
 
-###### `build_vocabulary(descriptor_list):`
+###### ==🟢`build_vocabulary(descriptor_list)`==:
 Строит словарь визуальных слов методом MiniBatchKMeans.
 `Вход:`
 Список матриц [(N_1, D), (N_2, D), ...], по одной на изображение. N_i - число дескрипторов изображения (разное у разных изображений), D - размерность дескриптора (одинаковая, задаётся экстрактором: 128 для SIFT, 64 для KAZE, 2048 для ResNet50, 960 для MobileNetV3).
-`Шаги выполнения:`
+`Порядок действий:`
 1. Фильтрация пустых. Из списка удаляются None и матрицы с `len == 0`. Если после фильтрации список пуст, выбрасывается `ValueError`.
 2. Прореживание по изображениям. Вычисляется квота `per_image = max_descriptors // len(non_empty)`. Для каждого изображения, если дескрипторов больше квоты, случайно выбирается `per_image` штук через `generator.choice(..., replace=False)`. Это обеспечивает две вещи: каждое изображение вносит равный вклад в словарь, пиковая память ограничена `O(max_descriptors)`, а не `O(все дескрипторы)`.
 3. Склейка. Все прореженные матрицы объединяются через `np.vstack` в матрицу (M, D), приведённую к `float32`.
@@ -176,10 +179,9 @@ def __init__(
 	- `max_no_improvement=10` - ранняя остановка, если за 10 итераций inertia не улучшилась.
 	- `random_state` - воспроизводимость.
 8. Сохранение результата. `self._cluster_centers = self.kmeans.cluster_centers_.astype(np.float32)`. Матрица формы (K, D), где строка `i` содержит координаты центра кластера `i`.    
-==🔴Возвращает:==
-Матрица центроидов. Строка i - координаты центра кластера с номером i в пространстве дескрипторов.
+==🔴Возвращает:== Матрицу центроидов. Строка i - координаты центра кластера с номером i в пространстве дескрипторов.
 
-###### `calculate_histogram(descriptors):`
+###### ==🟢`calculate_histogram(descriptors)`==:
 Строит L1-нормализованную BoW-гистограмму для одного изображения.
 `Вход:` матрица (N, D) дескрипторов одного изображения.
 `Порядок действий:`
@@ -188,8 +190,42 @@ def __init__(
 3. Получить метки ближайших центроидов: `words = self.kmeans.predict(descriptors.astype(np.float32))`.
 4. Посчитать счётчики: `np.bincount(words, minlength=K)`.
 5. Нормализовать L1: `counts / counts.sum()`. При `total == 0` вернуть нули.
-==🔴Возвращает:==: `np.ndarray (K,) float32` - гистограмма, `hist[k]` = доля дескрипторов, отнесённых к слову k. Сумма = 1 (или 0 для пустого входа).
+==🔴Возвращает:== `np.ndarray (K,) float32` - гистограмма, `hist[k]` = доля дескрипторов, отнесённых к слову k. Сумма = 1 (или 0 для пустого входа).
 
+###### ==🟢`train(histograms, labels)`==:
+Обучает классификатор на BoW-гистограммах обучающей выборки. Кодирует метки в числа, создаёт классификатор из фабрики `CLASSIFIERS` и обучает его.
+`Вход:`
+- `histograms` - матрица `(M, K)` `float32` гистограмм обучающей выборки. `M` - число картинок, `K` - число визуальных слов;
+- `labels` - метки классов, `(M,)` - строки или числа.
+`Порядок действий:`
+1. Проверка формы: `histograms.ndim == 2` и `histograms.shape[1] == K`, иначе `ValueError`.
+2. Проверка, что `M > 0`, иначе `ValueError`.
+3. Проверка `len(histograms) == len(labels)`, иначе `ValueError`.
+4. Кодирование меток: `self._label_encoder = LabelEncoder()`, `fit_transform(labels)` переводит строки в числа `0..C-1`.
+5. Сохранение имён классов в `self._class_names = list(self._label_encoder.classes_)` (алфавитный порядок).
+6. Создание классификатора из фабрики: `self.classifier = CLASSIFIERS[self.classifier_name](self.random_state)`.
+7. Обучение: `self.classifier.fit(histograms.astype(np.float32, copy=False), encoded_labels)`.
+
+==🔴Возвращает==: `None`. Результат сохраняется в поля объекта: `self.classifier` (обученная sklearn-модель), `self._class_names` (список имён классов), `self._label_encoder` (обученный `LabelEncoder`).
+
+###### ==🟢`predict(histograms)`==:
+Предсказывает классы по BoW-гистограммам, используя обученный классификатор. Переводит числа `0..C-1`, возвращённые моделью, обратно в имена классов.
+
+`Вход:`
+- `histograms` - гистограммы одной или нескольких картинок:
+  - `(K,)` - одна картинка (`K` - число визуальных слов);
+  - `(M, K)` - `M` картинок.
+
+`Порядок действий:`
+1. Проверка, что классификатор обучен: `self.classifier is not None`, иначе `RuntimeError`.
+2. Запоминание, был ли вход одномерным: `single = histograms.ndim == 1`.
+3. Приведение к 2D: если `single`, то `histograms[None, :]` превращает `(K,)` в `(1, K)` (sklearn ждёт 2D).
+4. Проверка формы: `histograms.ndim == 2` и `histograms.shape[1] == K`, иначе `ValueError`.
+5. Предсказание: `self.classifier.predict(histograms.astype(np.float32, copy=False))` возвращает `(M,)` меток `0..C-1`.
+6. Обратное кодирование: `self._label_encoder.inverse_transform(encoded).tolist()` переводит числа в имена классов.
+7. Если `single` - вернуть первое имя, иначе весь список.
+
+==🔴Возвращает==: `str` - имя класса (если вход `(K,)`) или `list[str]` - список имён длины `M` (если вход `(M, K)`).
 
 
 

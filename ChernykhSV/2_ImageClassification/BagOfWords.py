@@ -8,6 +8,7 @@ import time
 from sklearn.cluster import MiniBatchKMeans
 from transform_image import FeatureExtractor
 
+from sklearn.preprocessing import LabelEncoder
 
 from sklearn.svm import SVC
 from sklearn.linear_model import LogisticRegression
@@ -59,13 +60,18 @@ class BoW():
 
         self.vocab_size = vocab_size
         self.max_descriptors = max_descriptors
-        self.classifier_name = classifier
+        
         self.random_state = random_state
 
         self._descriptors_size: int | None = None
 
         self._cluster_centers: np.ndarray | None = None # координаты центров классов по строкам. (n_clusters, n_features)
         self.kmeans: MiniBatchKMeans | None = None 
+
+        self.classifier_name = classifier
+        self._label_encoder: LabelEncoder | None = None
+        self._class_names: list[str] | None = None
+        self.classifier = None
 
 
     def build_vocabulary(self, descriptor_list: list[np.ndarray]) -> np.ndarray:
@@ -174,4 +180,80 @@ class BoW():
             return (counts / total).astype(np.float32)
 
 
-        
+def calculate_histograms(self, descriptor_list: list[np.ndarray]) -> np.ndarray:
+    """Строит матрицу BoW-гистограмм для списка изображений.
+
+    Args:
+        descriptor_list (list[np.ndarray]): список матриц (N_i, D) — по одной на изображение.
+
+    Returns:
+        np.ndarray: матрица (M, K) float32 — по одной гистограмме в строке.
+    """
+    return np.vstack([self.calculate_histogram(d) for d in descriptor_list])
+
+def train(self, histograms: np.ndarray, labels: list[str] | np.ndarray) -> None:
+    """Получает на вход гистограммы и их разметку. Обучает классификатор на этих данных.
+
+
+    Args:
+        histograms (np.ndarray): матрица (M,K) гистограмм обучающей выборки. M - число картинок, K - число визуальных слов.
+        labels (list[str] | np.ndarray): метки классов.
+    """
+    # проверк входных данных (гистограммы, разметка)
+    if histograms.ndim != 2 or histograms.shape[1] != self.vocab_size:
+        raise ValueError(f"Ожидалось гистограммы (M,{self.vocab_size}), получено: (M,{histograms.shape[1]})")
+    if len(histograms) == 0:
+            raise ValueError(f"Число гистограмм = 0!")
+    if len(histograms) != len(labels):
+        raise ValueError(f"Число гистограмм не совпадает с числом меток: {len(histograms)} != {len(labels)}")
+
+    # кодирование меток числами от 0 до n_classes-1
+    self._label_encoder = LabelEncoder() 
+    encoder_labels = self._label_encoder.fit_transform(labels) # разделяем на классы и трансвормируем в числа [ 1, 1, 2, 1, ...] (разные числа <=> разные классы)
+    self._class_names  = list(self._label_encoder.classes_)
+
+    # создаем классификатор из фабрики
+    self.classifier = CLASSIFIERS[self.classifier_name](self.random_state)
+
+    # обучаем классификатор
+    logger.info("Обучаем классификатор %r, %d гистограмм, %d классов.", self.classifier_name, len(histograms), len(self._class_names ))
+    self.classifier.fit(histograms.astype(np.float32, copy=False), encoder_labels)
+    logger.info("Классификатор обучен. Классы: %s", self._class_names)
+
+def predict(self, histograms: np.ndarray) -> list[str] | str:
+    """Получает на вход гистограмму изображения или несколько гистограмм изображений. Используя классификатор предсказвыает то, к какому классу относятся изображения.
+
+    Args:
+        histograms (np.ndarray): гистограммы одной или нескольких картинок:
+                       - (K,)   - одна картинка,
+                       - (M, K) - M картинок.
+
+    Returns:
+        list[str] | str: имя класса (если вход (K,)) или список имён (если вход (M, K)).
+    """
+    # проверяем, существует ли классификатор
+    if self.classifier is None:
+        raise RuntimeError("Классификатор не обучен, нужно вызвать train перед predict!")
+
+    # проверяем, какой размерности пришел вход
+    single = histograms.ndim == 1
+    if single:
+        histograms = histograms[None, :] # добавляем новую ось (K,) -> (1, K)
+
+    # проверка формы
+    if histograms.ndim != 2 or histograms.shape[1]!= self.vocab_size:
+        raise ValueError(
+                        f"Ожидались гистограммы (M, {self.vocab_size}), "
+                        f"получено {histograms.shape}"
+                        )
+
+    # предсказание: числа 0..K-1 -> имена классов
+    encoded = self.classifier.predict(histograms.astype(np.float32, copy=False))
+    names = self._label_encoder.inverse_transform(encoded).tolist() # np.ndarray -> list[str]
+
+    return names[0] if single else names
+
+
+    
+
+
