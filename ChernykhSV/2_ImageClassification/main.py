@@ -12,6 +12,7 @@ import transform_image
 import logging
 from dataloader import LandmarksDataLoader
 from utils import read_image
+from transform_image import FeatureExtractor
 
 
 logger = logging.getLogger(__name__)
@@ -158,6 +159,78 @@ def run_train(args) -> None:
     os.makedirs(os.path.dirname(model_path), exist_ok=True)
     bow.save_model(model_path)
     logger.info("Модель сохранена: %s", model_path)
+
+
+def run_test(args) -> None:
+    """Оценивает точность модели на тестовой выборке.
+
+    :param args: namespace из argparse (model_path, data_root, sources, output_dir).
+    """
+    # загрузка модели
+    model_path = args.model_path or default_model_path(args)
+    if not os.path.isfile(model_path):
+        raise FileNotFoundError(
+            f"Модель не найдена: {model_path}. "
+            f"Сначала обучите: python main.py --mode train ..."
+        )
+    bow = BoW.load_model(model_path)
+    logger.info("Модель загружена: %s (экстрактор %s, K=%d)",
+                model_path, bow.extractor_name, bow.vocab_size)
+
+    # загрузка тестовых данных
+    loader = LandmarksDataLoader(args.data_root, args.sources)
+    if loader.class_names != bow.class_names:
+        raise ValueError(
+            f"Классы датасета не совпадают с классами модели.\n"
+            f"Датасет: {loader.class_names}\n"
+            f"Модель:  {bow.class_names}"
+        )
+    paths, labels = loader.load("test")
+    logger.info("Тестовая выборка: %d изображений, %d классов",
+                len(paths), len(loader.class_names))
+
+    # извлечение дескрипторов + гистограммы
+    extractor = FeatureExtractor.create(bow.extractor_name)
+    descriptor_list = extract_descriptors_for_dataset(extractor, paths)
+
+    logger.info("Вычисление гистограмм...")
+    histograms = bow.calculate_histograms(descriptor_list)
+
+    # предсказание
+    logger.info("Предсказание...")
+    predictions = bow.predict(histograms)   # list[str] имён классов
+
+    # accuracy
+    labels_names = [loader.class_names[i] for i in labels]
+    correct = sum(p == t for p, t in zip(predictions, labels_names))
+    accuracy = correct / len(labels_names)
+    logger.info("Точность (accuracy): %.4f (%d / %d)",
+                accuracy, correct, len(labels_names))
+    print(f"Accuracy: {accuracy:.4f}")
+
+    # 6. accuracy по классам
+    logger.info("Точность по классам:")
+    for cls in loader.class_names:
+        indices = [i for i, t in enumerate(labels_names) if t == cls]
+        if not indices:
+            continue
+        cls_correct = sum(predictions[i] == cls for i in indices)
+        cls_acc = cls_correct / len(indices)
+        logger.info("  %-40s %.3f (%d изображений)", cls, cls_acc, len(indices))
+
+    # CSV с предсказаниями
+    os.makedirs(args.output_dir, exist_ok=True)
+    model_tag = os.path.splitext(os.path.basename(model_path))[0]
+    csv_path = os.path.join(args.output_dir, f"test_{model_tag}.csv")
+    with open(csv_path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["path", "true", "predicted", "correct"])
+        for path, true, pred in zip(paths, labels_names, predictions):
+            writer.writerow([os.path.relpath(path, args.data_root),
+                             true, pred, int(true == pred)])
+    logger.info("Результаты сохранены: %s", csv_path)
+
+
 
 
 
