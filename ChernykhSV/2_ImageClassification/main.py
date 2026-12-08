@@ -127,12 +127,9 @@ def run_train(args) -> None:
     # создание экстрактора
     extractor = FeatureExtractor.create(args.extractor)
 
-
     # собираем дескрипторы всех картинок
     descriptor_list = extract_descriptors_for_dataset(extractor, paths)
-    paths, labels = descriptor_list.load("trainval")
-    logger.info("Тренировочная выборка: %d изображений, %d классов",
-                len(paths), len(descriptor_list.class_names))
+    
     
     # создание объекта BoW
     bow = BoW(
