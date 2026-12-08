@@ -75,7 +75,7 @@ class BoW():
 
 
     def build_vocabulary(self, descriptor_list: list[np.ndarray]) -> np.ndarray:
-        """_summary_
+        """Строит словарь визуальных слов методом MiniBatchKMeans.
 
         Args:
             descriptor_list (list[np.ndarray]): [(N_1, D), (N_2, D), ... ] - матрицы, являющиеся дексприпторами одного изображения. 

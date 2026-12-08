@@ -4,10 +4,14 @@ import argparse # для command-line interface
 import transform_image
 import numpy as np
 import time
+import os
 
-import BagOfWords
+
+from BagOfWords import BoW
 import transform_image
 import logging
+from dataloader import LandmarksDataLoader
+from utils import read_image
 
 
 logger = logging.getLogger(__name__)
@@ -37,7 +41,7 @@ def cli_argument_parser() -> argparse.Namespace:
                         choices=["train", "test", "predict"],
                         help="Режим работы")
 
-    # Общие
+    # общие
     parser.add_argument("--extractor", default="sift",
                         choices=["sift", "kaze", "resnet50", "mobilenet_v3"],
                         help="Метод извлечения дескрипторов")
@@ -73,21 +77,7 @@ def cli_argument_parser() -> argparse.Namespace:
 
     return parser.parse_args()
 
-def main():
-    logging.basicConfig(
-        level=getattr(logging, args.log_level),
-        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-        datefmt="%H:%M:%S",
-    )
 
-    args = cli_argument_parser()
-
-    if args.mode == "train":
-        run_train(args)
-    elif args.mode == "test":
-        run_test(args)
-    elif args.mode == "predict":
-        run_predict(args)
 
 
 
@@ -112,6 +102,80 @@ def extract_descriptors_for_dataset(extractor, paths: list[str]) -> list[np.ndar
             logger.info("Обработано %d / %d (%.1f c)", i+1 ,total_path,time_iter) # логгируем процесс сбора дескрипторов
     return descriptor_list
 
+
+def run_train(args) -> None:
+    """1. Загрузить trainval через DataLoader
+        2. Извлечь дескрипторы (уже есть extract_descriptors_for_dataset)
+        3. Создать BoW
+        4. build_vocabulary(descriptor_list) — словарь
+        5. calculate_histograms(descriptor_list) — гистограммы
+        6. train(histograms, labels) — классификатор
+        7. save_model(model_path)
+
+    Args:
+        args (_type_): _description_
+    """
+    # Обучает BoW модель и сохраняет ее на диск.
+
+    # загружаем trainval через Dataloader
+    class_name = LandmarksDataLoader(args.data_root, args.sources)
+    
+    # собираем дескрипторы всех картинок
+    descriptor_list = extract_descriptors_for_dataset(args.extractor, class_name)
+    paths, labels = descriptor_list.load("trainval")
+    logger.info("Тренировочная выборка: %d изображений, %d классов",
+                len(paths), len(descriptor_list.class_names))
+    
+    # создание объекта BoW
+    bow = BoW(
+        extractor=args.extractor,
+        vocab_size=args.vocab_size,
+        max_descriptors=args.max_descriptors,
+        classifier=args.classifier,
+        random_state=args.random_state,
+    )
+
+    # словарь
+    logger.info("Построение словаря (K=%d)...", args.vocab_size)
+    start = time.perf_counter()
+    bow.build_vocabulary(descriptor_list) # строим словарь визуальных слов
+    logger.info("Словарь построен за %.1f с", time.perf_counter() - start)
+
+    # гистограммы
+    logger.info("Вычисление гистограмм...")
+    start = time.perf_counter()
+    histograms = bow.calculate_histograms(descriptor_list)
+    logger.info("Гистограммы готовы за %.1f с", time.perf_counter() - start)
+
+    # обучение классификатора
+    logger.info("Обучение классификатора %r...", args.classifier)
+    start = time.perf_counter()
+    bow.train(histograms, labels)
+    logger.info("Классификатор обучен за %.1f с", time.perf_counter() - start)
+
+    # сохранение
+    model_path = args.model_path or default_model_path(args)
+    os.makedirs(os.path.dirname(model_path), exist_ok=True)
+    bow.save_model(model_path)
+    logger.info("Модель сохранена: %s", model_path)
+
+
+
+def main():
+    logging.basicConfig(
+        level=getattr(logging, args.log_level),
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+        datefmt="%H:%M:%S",
+    )
+
+    args = cli_argument_parser()
+
+    if args.mode == "train":
+        run_train(args)
+    elif args.mode == "test":
+        run_test(args)
+    elif args.mode == "predict":
+        run_predict(args)
 
 
 if __name__ == "__main__":
