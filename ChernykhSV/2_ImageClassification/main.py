@@ -1,6 +1,7 @@
 """Основной файл запуска программы."""
 
-import argparse # для command-line interface
+import argparse
+import csv # для command-line interface
 import transform_image
 import numpy as np
 import time
@@ -13,7 +14,7 @@ import logging
 from dataloader import LandmarksDataLoader
 from utils import read_image
 from transform_image import FeatureExtractor
-
+from visualization import plot_histogram, visualize_image_with_histogram
 
 logger = logging.getLogger(__name__)
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -116,13 +117,19 @@ def run_train(args) -> None:
     Args:
         args (_type_): _description_
     """
-    # Обучает BoW модель и сохраняет ее на диск.
 
-    # загружаем trainval через Dataloader
-    class_name = LandmarksDataLoader(args.data_root, args.sources)
-    
+    # загружаем пути к картинкам датасета и их разметку
+    loader = LandmarksDataLoader(args.data_root, args.sources)
+    paths, labels = loader.load("trainval")
+    logger.info("Тренировочная выборка: %d изображений, %d классов",
+                len(paths), len(loader.class_names))
+
+    # создание экстрактора
+    extractor = FeatureExtractor.create(args.extractor)
+
+
     # собираем дескрипторы всех картинок
-    descriptor_list = extract_descriptors_for_dataset(args.extractor, class_name)
+    descriptor_list = extract_descriptors_for_dataset(extractor, paths)
     paths, labels = descriptor_list.load("trainval")
     logger.info("Тренировочная выборка: %d изображений, %d классов",
                 len(paths), len(descriptor_list.class_names))
@@ -231,17 +238,79 @@ def run_test(args) -> None:
     logger.info("Результаты сохранены: %s", csv_path)
 
 
+def run_predict(args) -> None:
+    """Классифицирует одно изображение и визуализирует результат.
 
+    :param args: namespace из argparse (model_path, image, output_dir).
+    """
+    # проверка аргумента
+    if args.image is None:
+        raise ValueError("Для режима predict необходимо указать --image")
+
+    # загрузка модели
+    model_path = args.model_path or default_model_path(args)
+    if not os.path.isfile(model_path):
+        raise FileNotFoundError(
+            f"Модель не найдена: {model_path}. "
+            f"Сначала обучите: python main.py --mode train ..."
+        )
+    bow = BoW.load_model(model_path)
+    logger.info("Модель загружена: %s (экстрактор %s, K=%d)",
+                model_path, bow.extractor_name, bow.vocab_size)
+
+    # чтение картинки
+    image = read_image(args.image)
+    logger.info("Изображение: %s (%dx%d)", args.image, image.shape[1], image.shape[0])
+
+    # дескрипторы и гистограмма
+    extractor = FeatureExtractor.create(bow.extractor_name)
+    keypoints, descriptors = extractor.detect_and_compute(image)
+    logger.info("Найдено дескрипторов: %d", len(descriptors))
+
+    if len(descriptors) == 0:
+        logger.warning("На изображении не найдено ни одного дескриптора — "
+                       "гистограмма будет нулевой")
+
+    histogram = bow.calculate_histogram(descriptors)
+
+    # предсказание
+    predicted_class = bow.predict(histogram)
+    print(f"Предсказанный класс: {predicted_class}")
+    logger.info("Предсказанный класс: %s", predicted_class)
+
+    # визуализация и сохранение
+    os.makedirs(args.output_dir, exist_ok=True)
+    image_tag = os.path.splitext(os.path.basename(args.image))[0]
+    model_tag = os.path.splitext(os.path.basename(model_path))[0]
+
+    histogram_path = os.path.join(args.output_dir, f"{image_tag}_{model_tag}_hist.png")
+    combined_path = os.path.join(args.output_dir, f"{image_tag}_{model_tag}_result.png")
+
+    plot_histogram(
+        histogram,
+        title=f"BoW-гистограмма ({bow.extractor_name}, K={bow.vocab_size})",
+        save_path=histogram_path,
+    )
+    visualize_image_with_histogram(
+        image,
+        histogram,
+        predicted_class=predicted_class,
+        keypoints=keypoints,
+        save_path=combined_path,
+    )
+    logger.info("Сохранено: %s, %s", histogram_path, combined_path)
 
 
 def main():
+    args = cli_argument_parser()
+    
     logging.basicConfig(
         level=getattr(logging, args.log_level),
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         datefmt="%H:%M:%S",
     )
 
-    args = cli_argument_parser()
+    
 
     if args.mode == "train":
         run_train(args)

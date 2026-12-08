@@ -2,7 +2,7 @@
 import os
 import cv2 as cv
 
-import transform_image
+
 
 
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".bmp", ".webp")
