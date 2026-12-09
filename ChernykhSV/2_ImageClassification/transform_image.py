@@ -12,8 +12,13 @@ from torchvision.models import (
     ResNet50_Weights,
     mobilenet_v3_large,
     resnet50,
+    ConvNeXt_Base_Weights,
+    convnext_base
 )
 from torchvision.models.feature_extraction import create_feature_extractor
+
+import timm # @todo нужно pip install timm
+from PIL import Image
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +47,9 @@ class FeatureExtractor(ABC):
             "sift": SIFTExtractor,
             "kaze": KAZEExtractor,
             "resnet50": ResNet50Extractor,
-            "mobilenet_v3": MobileNetV3Extractor
+            "mobilenet_v3": MobileNetV3Extractor,
+            "convnext_b": ConvNeXtBaseExtractor,
+            "eva02": EVA02Extractor,
         }
         if lower_method_name not in list_of_method:
             available = ", ".join(list_of_method.keys())
@@ -228,3 +235,56 @@ class MobileNetV3Extractor(CnnExtractorBase):
         return base.features
         
         
+class ConvNeXtBaseExtractor(CnnExtractorBase):
+    """ConvNeXt-Base (ImageNet-1K), признаки с features (7×7×1024)."""
+
+    name = "convnext_b"
+
+    def _build_model(self):
+        base = convnext_base(weights=ConvNeXt_Base_Weights.IMAGENET1K_V1)
+        return base.features
+
+
+class EVA02Extractor(FeatureExtractor):
+    """EVA-02 Base (ViT, patch 14, 448×448), патч-токены как дескрипторы."""
+
+    name = "eva02"
+
+    def __init__(self, input_size: int = 448, device: str = "auto"):
+        self.input_size = input_size
+        self._device = CnnExtractorBase._choosing_device(device)
+
+        self._model = timm.create_model(
+            "eva02_base_patch14_448.mim_in22k_ft_in22k_in1k",
+            pretrained=True,
+            num_classes=0,
+        ).eval().to(self._device).requires_grad_(False)
+
+        data_config = timm.data.resolve_model_data_config(self._model)
+        self._transform = timm.data.create_transform(
+            **data_config, is_training=False
+        )
+
+    def detect_and_compute(self, img: np.ndarray) -> tuple[list, np.ndarray]:
+        if img is None:
+            raise ValueError("EVA02Extractor: получено None")
+
+        rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+        pil = Image.fromarray(rgb)
+        tensor = self._transform(pil).unsqueeze(0).to(self._device)
+
+        with torch.inference_mode():
+            features = self._model.forward_features(tensor)
+            descriptors = features[:, 1:, :][0].cpu().numpy().astype(np.float32)
+
+        descriptors /= np.linalg.norm(descriptors, axis=1, keepdims=True) + 1e-7
+
+        grid = self.input_size // 14
+        h, w = img.shape[:2]
+        cw, ch = w / grid, h / grid
+        keypoints = [
+            cv2.KeyPoint((j + 0.5) * cw, (i + 0.5) * ch, min(cw, ch))
+            for i in range(grid) for j in range(grid)
+        ]
+
+        return keypoints, descriptors

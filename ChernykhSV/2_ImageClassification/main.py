@@ -48,8 +48,9 @@ def cli_argument_parser() -> argparse.Namespace:
 
     # общие
     parser.add_argument("--extractor", default="sift",
-                        choices=["sift", "kaze", "resnet50", "mobilenet_v3"],
-                        help="Метод извлечения дескрипторов")
+                    choices=["sift", "kaze", "resnet50", "mobilenet_v3",
+                             "convnext_b", "eva02"],
+                    help="Метод извлечения дескрипторов")
     parser.add_argument("--classifier", default="svm",
                         choices=["svm", "logreg", "rf"],
                         help="Тип классификатора")
@@ -84,7 +85,7 @@ def cli_argument_parser() -> argparse.Namespace:
 
 
 
-MAX_SIDE = 800
+#MAX_SIDE = 800
 
 def extract_descriptors_for_dataset(extractor, paths: list[str]) -> list[np.ndarray]:
     # Извлекает дескрипторы из всех изображений наборов
@@ -97,10 +98,10 @@ def extract_descriptors_for_dataset(extractor, paths: list[str]) -> list[np.ndar
         try:
             image = read_image(path)
 
-            h, w = image.shape[:2] # @todo убрать уменьшение картинок, если accuracy страдает?
-            if max(h, w) > MAX_SIDE:
-                scale = MAX_SIDE / max(h, w)
-                image = cv2.resize(image, (int(w * scale), int(h * scale)))
+            # h, w = image.shape[:2] # @todo убрать уменьшение картинок, если accuracy страдает?
+            # if max(h, w) > MAX_SIDE:
+            #     scale = MAX_SIDE / max(h, w)
+            #     image = cv2.resize(image, (int(w * scale), int(h * scale)))
 
             _, descriptors = extractor.detect_and_compute(image)
         except (FileNotFoundError, ValueError) as error:
@@ -138,7 +139,10 @@ def run_train(args) -> None:
 
     # собираем дескрипторы всех картинок
     #descriptor_list = extract_descriptors_for_dataset(extractor, paths)
-    extractor = FeatureExtractor.create(args.extractor)
+    #extractor = FeatureExtractor.create(args.extractor)
+    extractor = _create_extractor(args.extractor, args.device) # RomC для запуска на видеокарте
+    if hasattr(extractor, "_device"):
+        logger.info("Экстрактор на устройстве: %s", extractor._device)
     descriptor_list = load_or_extract_descriptors(
         extractor, args.extractor, "trainval", paths)
     
@@ -208,7 +212,8 @@ def run_test(args) -> None:
     # извлечение дескрипторов + гистограммы 
     #extractor = FeatureExtractor.create(bow.extractor_name) # @todo раскоментировать и удалить две строчки снизу
     #descriptor_list = extract_descriptors_for_dataset(extractor, paths)
-    extractor = FeatureExtractor.create(bow.extractor_name)
+    #extractor = FeatureExtractor.create(bow.extractor_name)
+    extractor = _create_extractor(bow.extractor_name, args.device) # @RomC для запуске на видеокарте
     descriptor_list = load_or_extract_descriptors(
         extractor, bow.extractor_name, "test", paths)
 
@@ -291,7 +296,7 @@ CACHE_DIR = os.path.join(SCRIPT_DIR, "cache") #@todo удалить, если н
 
 
 
-def default_cache_path(extractor_name: str, split: str, max_side: int = MAX_SIDE) -> str:
+def default_cache_path(extractor_name: str, split: str, max_side: int = 800) -> str:
     return os.path.join(CACHE_DIR, f"{extractor_name}_{split}_m{max_side}.joblib")
 
 def load_or_extract_descriptors(extractor, extractor_name: str, split: str,
@@ -409,6 +414,18 @@ def run_predict(args) -> None:
     logger.info("Сохранено: %s, %s", histogram_path, combined_path)
 
 
+def _create_extractor(name: str, device: str = "auto") -> FeatureExtractor:
+    """Создаёт экстрактор, передавая device только CNN-моделям.
+
+    SIFT/KAZE не принимают device — они на CPU (OpenCV).
+    CNN (resnet50, mobilenet_v3, convnext_b, eva02) — принимают.
+    """
+    cnn_extractors = {"resnet50", "mobilenet_v3", "convnext_b", "eva02"}
+    if name in cnn_extractors:
+        logger.info("Создание %s на устройстве %s", name, device)
+        return FeatureExtractor.create(name, device=device)
+    return FeatureExtractor.create(name)
+
 def main():
     args = cli_argument_parser()
     
@@ -417,7 +434,15 @@ def main():
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         datefmt="%H:%M:%S",
     )
-
+    import torch
+    logger.info(
+        "PyTorch: %s, HIP: %s, CUDA/ROCm доступно: %s",
+        torch.__version__,
+        getattr(torch.version, "hip", None),
+        torch.cuda.is_available(),
+    )
+    if torch.cuda.is_available():
+        logger.info("GPU: %s", torch.cuda.get_device_name(0))
     
 
     if args.mode == "train":
