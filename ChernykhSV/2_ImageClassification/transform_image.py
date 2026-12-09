@@ -105,13 +105,16 @@ class CnnExtractorBase(FeatureExtractor, ABC): # для извлечения д�
         resized_img = cv2.resize(img, self._size_image, interpolation=cv2.INTER_CUBIC) # изменяем размер изображения на 224x224, так как CNN модели требуют фиксированный размер входного изображения
         blob = cv2.dnn.blobFromImage(
             resized_img,
-            scalefactor=1.0/255, # нормализуем изображение, чтобы значения пикселей были в диапазоне [0, 1]
-            size=self._size_image, # размер изображения, который требуется для CNN моделей
-            mean=(0.485, 0.456, 0.406), # среднее значение по цветам
-            std=(0.229, 0.224, 0.225), # стандартное отклонение по цветам
-            swapRB=True, # меняем порядок каналов с BGR на RGB
-            crop=False, # не обрезаем изображение, оставляем его целиком
+            scalefactor=1.0 / 255,
+            size=self._size_image,
+            swapRB=True,
+            crop=False,
         )
+
+
+        mean = np.array([0.485, 0.456, 0.406], dtype=np.float32).reshape(1, 3, 1, 1)
+        std = np.array([0.229, 0.224, 0.225], dtype=np.float32).reshape(1, 3, 1, 1)
+        blob = (blob - mean) / std
         return torch.from_numpy(blob).to(self._device) # возвращаем тензор, который можно передавать в модель
 
     def detect_and_compute(self, img: np.ndarray) -> tuple[list, np.ndarray]:

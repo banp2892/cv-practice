@@ -1,0 +1,149 @@
+﻿# ┬ёхую ъюьсшэрЎшщ: 36
+# extractors:  ['sift', 'kaze', 'resnet50', 'mobilenet_v3']
+# classifiers: ['svm', 'logreg', 'rf']
+# vocab_sizes: [500, 1000, 2000]
+
+# --- 1 / 36: sift / K=500 / svm ---
+python main.py -m train --data-root Dataset --extractor sift --classifier svm --vocab-size 500
+python main.py -m test --data-root Dataset --model-path models/sift_svm_k500.joblib
+
+# --- 2 / 36: sift / K=500 / logreg ---
+python main.py -m train --data-root Dataset --extractor sift --classifier logreg --vocab-size 500
+python main.py -m test --data-root Dataset --model-path models/sift_logreg_k500.joblib
+
+# --- 3 / 36: sift / K=500 / rf ---
+python main.py -m train --data-root Dataset --extractor sift --classifier rf --vocab-size 500
+python main.py -m test --data-root Dataset --model-path models/sift_rf_k500.joblib
+
+# --- 4 / 36: sift / K=1000 / svm ---
+python main.py -m train --data-root Dataset --extractor sift --classifier svm --vocab-size 1000
+python main.py -m test --data-root Dataset --model-path models/sift_svm_k1000.joblib
+
+# --- 5 / 36: sift / K=1000 / logreg ---
+python main.py -m train --data-root Dataset --extractor sift --classifier logreg --vocab-size 1000
+python main.py -m test --data-root Dataset --model-path models/sift_logreg_k1000.joblib
+
+# --- 6 / 36: sift / K=1000 / rf ---
+python main.py -m train --data-root Dataset --extractor sift --classifier rf --vocab-size 1000
+python main.py -m test --data-root Dataset --model-path models/sift_rf_k1000.joblib
+
+# --- 7 / 36: sift / K=2000 / svm ---
+python main.py -m train --data-root Dataset --extractor sift --classifier svm --vocab-size 2000
+python main.py -m test --data-root Dataset --model-path models/sift_svm_k2000.joblib
+
+# --- 8 / 36: sift / K=2000 / logreg ---
+python main.py -m train --data-root Dataset --extractor sift --classifier logreg --vocab-size 2000
+python main.py -m test --data-root Dataset --model-path models/sift_logreg_k2000.joblib
+
+# --- 9 / 36: sift / K=2000 / rf ---
+python main.py -m train --data-root Dataset --extractor sift --classifier rf --vocab-size 2000
+python main.py -m test --data-root Dataset --model-path models/sift_rf_k2000.joblib
+
+# --- 10 / 36: kaze / K=500 / svm ---
+python main.py -m train --data-root Dataset --extractor kaze --classifier svm --vocab-size 500
+python main.py -m test --data-root Dataset --model-path models/kaze_svm_k500.joblib
+
+# --- 11 / 36: kaze / K=500 / logreg ---
+python main.py -m train --data-root Dataset --extractor kaze --classifier logreg --vocab-size 500
+python main.py -m test --data-root Dataset --model-path models/kaze_logreg_k500.joblib
+
+# --- 12 / 36: kaze / K=500 / rf ---
+python main.py -m train --data-root Dataset --extractor kaze --classifier rf --vocab-size 500
+python main.py -m test --data-root Dataset --model-path models/kaze_rf_k500.joblib
+
+# --- 13 / 36: kaze / K=1000 / svm ---
+python main.py -m train --data-root Dataset --extractor kaze --classifier svm --vocab-size 1000
+python main.py -m test --data-root Dataset --model-path models/kaze_svm_k1000.joblib
+
+# --- 14 / 36: kaze / K=1000 / logreg ---
+python main.py -m train --data-root Dataset --extractor kaze --classifier logreg --vocab-size 1000
+python main.py -m test --data-root Dataset --model-path models/kaze_logreg_k1000.joblib
+
+# --- 15 / 36: kaze / K=1000 / rf ---
+python main.py -m train --data-root Dataset --extractor kaze --classifier rf --vocab-size 1000
+python main.py -m test --data-root Dataset --model-path models/kaze_rf_k1000.joblib
+
+# --- 16 / 36: kaze / K=2000 / svm ---
+python main.py -m train --data-root Dataset --extractor kaze --classifier svm --vocab-size 2000
+python main.py -m test --data-root Dataset --model-path models/kaze_svm_k2000.joblib
+
+# --- 17 / 36: kaze / K=2000 / logreg ---
+python main.py -m train --data-root Dataset --extractor kaze --classifier logreg --vocab-size 2000
+python main.py -m test --data-root Dataset --model-path models/kaze_logreg_k2000.joblib
+
+# --- 18 / 36: kaze / K=2000 / rf ---
+python main.py -m train --data-root Dataset --extractor kaze --classifier rf --vocab-size 2000
+python main.py -m test --data-root Dataset --model-path models/kaze_rf_k2000.joblib
+
+# --- 19 / 36: resnet50 / K=500 / svm ---
+python main.py -m train --data-root Dataset --extractor resnet50 --classifier svm --vocab-size 500
+python main.py -m test --data-root Dataset --model-path models/resnet50_svm_k500.joblib
+
+# --- 20 / 36: resnet50 / K=500 / logreg ---
+python main.py -m train --data-root Dataset --extractor resnet50 --classifier logreg --vocab-size 500
+python main.py -m test --data-root Dataset --model-path models/resnet50_logreg_k500.joblib
+
+# --- 21 / 36: resnet50 / K=500 / rf ---
+python main.py -m train --data-root Dataset --extractor resnet50 --classifier rf --vocab-size 500
+python main.py -m test --data-root Dataset --model-path models/resnet50_rf_k500.joblib
+
+# --- 22 / 36: resnet50 / K=1000 / svm ---
+python main.py -m train --data-root Dataset --extractor resnet50 --classifier svm --vocab-size 1000
+python main.py -m test --data-root Dataset --model-path models/resnet50_svm_k1000.joblib
+
+# --- 23 / 36: resnet50 / K=1000 / logreg ---
+python main.py -m train --data-root Dataset --extractor resnet50 --classifier logreg --vocab-size 1000
+python main.py -m test --data-root Dataset --model-path models/resnet50_logreg_k1000.joblib
+
+# --- 24 / 36: resnet50 / K=1000 / rf ---
+python main.py -m train --data-root Dataset --extractor resnet50 --classifier rf --vocab-size 1000
+python main.py -m test --data-root Dataset --model-path models/resnet50_rf_k1000.joblib
+
+# --- 25 / 36: resnet50 / K=2000 / svm ---
+python main.py -m train --data-root Dataset --extractor resnet50 --classifier svm --vocab-size 2000
+python main.py -m test --data-root Dataset --model-path models/resnet50_svm_k2000.joblib
+
+# --- 26 / 36: resnet50 / K=2000 / logreg ---
+python main.py -m train --data-root Dataset --extractor resnet50 --classifier logreg --vocab-size 2000
+python main.py -m test --data-root Dataset --model-path models/resnet50_logreg_k2000.joblib
+
+# --- 27 / 36: resnet50 / K=2000 / rf ---
+python main.py -m train --data-root Dataset --extractor resnet50 --classifier rf --vocab-size 2000
+python main.py -m test --data-root Dataset --model-path models/resnet50_rf_k2000.joblib
+
+# --- 28 / 36: mobilenet_v3 / K=500 / svm ---
+python main.py -m train --data-root Dataset --extractor mobilenet_v3 --classifier svm --vocab-size 500
+python main.py -m test --data-root Dataset --model-path models/mobilenet_v3_svm_k500.joblib
+
+# --- 29 / 36: mobilenet_v3 / K=500 / logreg ---
+python main.py -m train --data-root Dataset --extractor mobilenet_v3 --classifier logreg --vocab-size 500
+python main.py -m test --data-root Dataset --model-path models/mobilenet_v3_logreg_k500.joblib
+
+# --- 30 / 36: mobilenet_v3 / K=500 / rf ---
+python main.py -m train --data-root Dataset --extractor mobilenet_v3 --classifier rf --vocab-size 500
+python main.py -m test --data-root Dataset --model-path models/mobilenet_v3_rf_k500.joblib
+
+# --- 31 / 36: mobilenet_v3 / K=1000 / svm ---
+python main.py -m train --data-root Dataset --extractor mobilenet_v3 --classifier svm --vocab-size 1000
+python main.py -m test --data-root Dataset --model-path models/mobilenet_v3_svm_k1000.joblib
+
+# --- 32 / 36: mobilenet_v3 / K=1000 / logreg ---
+python main.py -m train --data-root Dataset --extractor mobilenet_v3 --classifier logreg --vocab-size 1000
+python main.py -m test --data-root Dataset --model-path models/mobilenet_v3_logreg_k1000.joblib
+
+# --- 33 / 36: mobilenet_v3 / K=1000 / rf ---
+python main.py -m train --data-root Dataset --extractor mobilenet_v3 --classifier rf --vocab-size 1000
+python main.py -m test --data-root Dataset --model-path models/mobilenet_v3_rf_k1000.joblib
+
+# --- 34 / 36: mobilenet_v3 / K=2000 / svm ---
+python main.py -m train --data-root Dataset --extractor mobilenet_v3 --classifier svm --vocab-size 2000
+python main.py -m test --data-root Dataset --model-path models/mobilenet_v3_svm_k2000.joblib
+
+# --- 35 / 36: mobilenet_v3 / K=2000 / logreg ---
+python main.py -m train --data-root Dataset --extractor mobilenet_v3 --classifier logreg --vocab-size 2000
+python main.py -m test --data-root Dataset --model-path models/mobilenet_v3_logreg_k2000.joblib
+
+# --- 36 / 36: mobilenet_v3 / K=2000 / rf ---
+python main.py -m train --data-root Dataset --extractor mobilenet_v3 --classifier rf --vocab-size 2000
+python main.py -m test --data-root Dataset --model-path models/mobilenet_v3_rf_k2000.joblib
+

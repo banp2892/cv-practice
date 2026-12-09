@@ -1,7 +1,7 @@
 """Вспомогательные функции, используемые другими классами."""
 import os
 import cv2 as cv
-
+import numpy as np
 
 
 
@@ -12,12 +12,13 @@ def show_image(winname: str, image) -> None: # функция для отобр�
     cv.waitKey(0)
     cv.destroyAllWindows()
 
-def read_image(input_path: str):
-    if not input_path:
+def read_image(path):
+    if not path:
         raise ValueError("Путь пустой")
-    image = cv.imread(input_path) # функция для чтения изображения из файла, возвращает None если не удалось прочитать
+    data = np.fromfile(path, dtype=np.uint8)        # для работы с русскими символами
+    image = cv.imdecode(data, cv.IMREAD_COLOR)     # декодируем
     if image is None:
-        raise FileNotFoundError(f"Не удалось прочитать файл: {input_path}")
+        raise FileNotFoundError(f"Не удалось прочитать: {path}")
     return image
 
 

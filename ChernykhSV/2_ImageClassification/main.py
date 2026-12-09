@@ -1,7 +1,10 @@
 """Основной файл запуска программы."""
 
 import argparse
-import csv # для command-line interface
+import csv
+
+import cv2
+import joblib # для command-line interface
 import transform_image
 import numpy as np
 import time
@@ -29,7 +32,7 @@ def default_model_path(args)-> str:
     Returns:
         str: имя модели. пример: "путь/models/sift_svm_k100"
     """
-    file_name = f"{args.extractor}_{args.classifier}_k{args.vocab_size}.jolib"
+    file_name = f"{args.extractor}_{args.classifier}_k{args.vocab_size}.joblib"
     return os.path.join(SCRIPT_DIR, "models", file_name)
 
 
@@ -81,7 +84,7 @@ def cli_argument_parser() -> argparse.Namespace:
 
 
 
-
+MAX_SIDE = 800
 
 def extract_descriptors_for_dataset(extractor, paths: list[str]) -> list[np.ndarray]:
     # Извлекает дескрипторы из всех изображений наборов
@@ -93,6 +96,12 @@ def extract_descriptors_for_dataset(extractor, paths: list[str]) -> list[np.ndar
     for i, path in enumerate(paths):
         try:
             image = read_image(path)
+
+            h, w = image.shape[:2] # @todo убрать уменьшение картинок, если accuracy страдает?
+            if max(h, w) > MAX_SIDE:
+                scale = MAX_SIDE / max(h, w)
+                image = cv2.resize(image, (int(w * scale), int(h * scale)))
+
             _, descriptors = extractor.detect_and_compute(image)
         except (FileNotFoundError, ValueError) as error:
             logger.warning("Пропуск %s, %s", path, error)
@@ -125,11 +134,13 @@ def run_train(args) -> None:
                 len(paths), len(loader.class_names))
 
     # создание экстрактора
-    extractor = FeatureExtractor.create(args.extractor)
+    #extractor = FeatureExtractor.create(args.extractor)
 
     # собираем дескрипторы всех картинок
-    descriptor_list = extract_descriptors_for_dataset(extractor, paths)
-    
+    #descriptor_list = extract_descriptors_for_dataset(extractor, paths)
+    extractor = FeatureExtractor.create(args.extractor)
+    descriptor_list = load_or_extract_descriptors(
+        extractor, args.extractor, "trainval", paths)
     
     # создание объекта BoW
     bow = BoW(
@@ -155,7 +166,8 @@ def run_train(args) -> None:
     # обучение классификатора
     logger.info("Обучение классификатора %r...", args.classifier)
     start = time.perf_counter()
-    bow.train(histograms, labels)
+    labels_names = [loader.class_names[i] for i in labels] # извлекаем имена классов
+    bow.train(histograms, labels_names)
     logger.info("Классификатор обучен за %.1f с", time.perf_counter() - start)
 
     # сохранение
@@ -178,24 +190,28 @@ def run_test(args) -> None:
             f"Сначала обучите: python main.py --mode train ..."
         )
     bow = BoW.load_model(model_path)
-    logger.info("Модель загружена: %s (экстрактор %s, K=%d)",
-                model_path, bow.extractor_name, bow.vocab_size)
+    logger.info("Модель загружена: %s (экстрактор %s, классификатор %s, K=%d)",
+                model_path, bow.extractor_name, bow.classifier_name, bow.vocab_size)
 
     # загрузка тестовых данных
     loader = LandmarksDataLoader(args.data_root, args.sources)
-    if loader.class_names != bow.class_names:
+    if loader.class_names != bow._class_names:
         raise ValueError(
             f"Классы датасета не совпадают с классами модели.\n"
             f"Датасет: {loader.class_names}\n"
-            f"Модель:  {bow.class_names}"
+            f"Модель:  {bow._class_names}"
         )
     paths, labels = loader.load("test")
     logger.info("Тестовая выборка: %d изображений, %d классов",
                 len(paths), len(loader.class_names))
 
-    # извлечение дескрипторов + гистограммы
+    # извлечение дескрипторов + гистограммы 
+    #extractor = FeatureExtractor.create(bow.extractor_name) # @todo раскоментировать и удалить две строчки снизу
+    #descriptor_list = extract_descriptors_for_dataset(extractor, paths)
     extractor = FeatureExtractor.create(bow.extractor_name)
-    descriptor_list = extract_descriptors_for_dataset(extractor, paths)
+    descriptor_list = load_or_extract_descriptors(
+        extractor, bow.extractor_name, "test", paths)
+
 
     logger.info("Вычисление гистограмм...")
     histograms = bow.calculate_histograms(descriptor_list)
@@ -212,7 +228,7 @@ def run_test(args) -> None:
                 accuracy, correct, len(labels_names))
     print(f"Accuracy: {accuracy:.4f}")
 
-    # 6. accuracy по классам
+    # accuracy по классам
     logger.info("Точность по классам:")
     for cls in loader.class_names:
         indices = [i for i, t in enumerate(labels_names) if t == cls]
@@ -222,10 +238,10 @@ def run_test(args) -> None:
         cls_acc = cls_correct / len(indices)
         logger.info("  %-40s %.3f (%d изображений)", cls, cls_acc, len(indices))
 
-    # CSV с предсказаниями
+        # CSV с предсказаниями
     os.makedirs(args.output_dir, exist_ok=True)
     model_tag = os.path.splitext(os.path.basename(model_path))[0]
-    csv_path = os.path.join(args.output_dir, f"test_{model_tag}.csv")
+    csv_path = _unique_path(os.path.join(args.output_dir, f"test_{model_tag}.csv"))
     with open(csv_path, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(["path", "true", "predicted", "correct"])
@@ -233,6 +249,101 @@ def run_test(args) -> None:
             writer.writerow([os.path.relpath(path, args.data_root),
                              true, pred, int(true == pred)])
     logger.info("Результаты сохранены: %s", csv_path)
+
+    # Отчёт в текстовый файл (accuracy + per-class) # @todo переделать эту функцию, или убрать совсем, она является отладочной
+    report_path = _unique_path(os.path.join(args.output_dir, f"test_{model_tag}_report.txt"))
+    with open(report_path, "w", encoding="utf-8") as f:
+        f.write(f"Модель:        {model_path}\n")
+        f.write(f"Экстрактор:    {bow.extractor_name}\n")
+        f.write(f"Классификатор: {bow.classifier_name}\n")
+        f.write(f"K (словарь):   {bow.vocab_size}\n")
+        f.write(f"Тест:          {len(paths)} изображений, {len(loader.class_names)} классов\n")
+        f.write(f"\n{'Accuracy:':<15} {accuracy:.4f}  ({correct} / {len(labels_names)})\n")
+        f.write("\nТочность по классам:\n")
+        for cls in loader.class_names:
+            indices = [i for i, t in enumerate(labels_names) if t == cls]
+            if not indices:
+                continue
+            cls_correct = sum(predictions[i] == cls for i in indices)
+            cls_acc = cls_correct / len(indices)
+            f.write(f"  {cls:<42} {cls_acc:.3f}  ({len(indices)} изображений)\n")
+    logger.info("Отчёт сохранён: %s", report_path)
+
+
+
+def _unique_path(path: str) -> str: #@todo убрать эту функцию в последнем реквесте
+    """Возвращает уникальный путь: если файл существует, добавляет _1, _2, ...
+
+    :param path: желаемый путь к файлу.
+    :return: путь, которого ещё нет на диске.
+    """
+    if not os.path.exists(path):
+        return path
+
+    base, ext = os.path.splitext(path)
+    counter = 1
+    while os.path.exists(f"{base}_{counter}{ext}"):
+        counter += 1
+    return f"{base}_{counter}{ext}"
+
+
+CACHE_DIR = os.path.join(SCRIPT_DIR, "cache") #@todo удалить, если не помогло
+
+
+
+def default_cache_path(extractor_name: str, split: str, max_side: int = MAX_SIDE) -> str:
+    return os.path.join(CACHE_DIR, f"{extractor_name}_{split}_m{max_side}.joblib")
+
+def load_or_extract_descriptors(extractor, extractor_name: str, split: str,
+                                 paths: list[str]) -> list[np.ndarray]:
+    """Извлекает дескрипторы с кэшированием.
+
+    Если кэш существует и соответствует путям — загружает из файла.
+    Иначе — извлекает и сохраняет в кэш.
+
+    :param extractor: объект FeatureExtractor.
+    :param extractor_name: имя ("sift", "kaze", ...).
+    :param split: "trainval" или "test".
+    :param paths: список путей к изображениям.
+    :return: список матриц дескрипторов (N_i, D).
+    """
+    cache_path = default_cache_path(extractor_name, split)
+
+    # 1. Проверяем: файл кэша существует?
+    if os.path.isfile(cache_path):
+        logger.info("Кэш найден: %s", cache_path)
+        cached = joblib.load(cache_path)
+
+        # 2. Совпадает ли набор путей?
+        if cached["paths"] == paths:
+            logger.info(
+                "✅ Загрузка из кэша: %s (%d изображений)",
+                cache_path, len(paths),
+            )
+            return cached["descriptors"]
+
+        # 3. Не совпадает — пересчёт
+        logger.warning(
+            "⚠️  Кэш устарел (пути не совпадают): было %d, стало %d — пересчёт",
+            len(cached["paths"]), len(paths),
+        )
+    else:
+        # 4. Файла нет — первый запуск
+        logger.info("💾 Кэш не найден: %s — извлекаем дескрипторы с нуля",
+                    cache_path)
+
+    # 5. Извлекаем заново
+    descriptor_list = extract_descriptors_for_dataset(extractor, paths)
+
+    # 6. Сохраняем в кэш
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    joblib.dump({"paths": paths, "descriptors": descriptor_list},
+                cache_path, compress=3)
+    logger.info(
+        "💾 Дескрипторы сохранены в кэш: %s (%d изображений, %.1f МБ)",
+        cache_path, len(paths), os.path.getsize(cache_path) / 1e6,
+    )
+    return descriptor_list
 
 
 def run_predict(args) -> None:
