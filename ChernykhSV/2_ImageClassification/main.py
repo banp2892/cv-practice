@@ -51,6 +51,11 @@ def cli_argument_parser() -> argparse.Namespace:
                     choices=["sift", "kaze", "resnet50", "mobilenet_v3",
                              "convnext_b", "eva02"],
                     help="Метод извлечения дескрипторов")
+    parser.add_argument("--device", default="auto",
+                        choices=["auto", "cuda", "cpu"],
+                        help="Устройство для CNN-экстракторов "
+                             "(auto: cuda если доступно, иначе cpu). "
+                             "SIFT/KAZE всегда на CPU")
     parser.add_argument("--classifier", default="svm",
                         choices=["svm", "logreg", "rf"],
                         help="Тип классификатора")
@@ -75,7 +80,7 @@ def cli_argument_parser() -> argparse.Namespace:
     # predict
     parser.add_argument("--image", "-i", default=None,
                         help="Путь к изображению (predict)")
-    parser.add_argument("--output-dir", "-o", default="results",
+    parser.add_argument("--output-dir", "-o", default="predict_results",
                         help="Куда сохранять PNG/CSV (predict, test)")
 
     parser.add_argument("--log-level", default="INFO",
@@ -140,7 +145,7 @@ def run_train(args) -> None:
     # собираем дескрипторы всех картинок
     #descriptor_list = extract_descriptors_for_dataset(extractor, paths)
     #extractor = FeatureExtractor.create(args.extractor)
-    extractor = _create_extractor(args.extractor, args.device) # RomC для запуска на видеокарте
+    extractor = _create_extractor(args.extractor, args.device) # RocM для запуска на видеокарте
     if hasattr(extractor, "_device"):
         logger.info("Экстрактор на устройстве: %s", extractor._device)
     descriptor_list = load_or_extract_descriptors(
@@ -213,7 +218,7 @@ def run_test(args) -> None:
     #extractor = FeatureExtractor.create(bow.extractor_name) # @todo раскоментировать и удалить две строчки снизу
     #descriptor_list = extract_descriptors_for_dataset(extractor, paths)
     #extractor = FeatureExtractor.create(bow.extractor_name)
-    extractor = _create_extractor(bow.extractor_name, args.device) # @RomC для запуске на видеокарте
+    extractor = _create_extractor(bow.extractor_name, args.device) # @RocM для запуске на видеокарте
     descriptor_list = load_or_extract_descriptors(
         extractor, bow.extractor_name, "test", paths)
 
@@ -376,7 +381,8 @@ def run_predict(args) -> None:
     logger.info("Изображение: %s (%dx%d)", args.image, image.shape[1], image.shape[0])
 
     # дескрипторы и гистограмма
-    extractor = FeatureExtractor.create(bow.extractor_name)
+    #extractor = FeatureExtractor.create(bow.extractor_name
+    extractor = _create_extractor(bow.extractor_name, args.device)
     keypoints, descriptors = extractor.detect_and_compute(image)
     logger.info("Найдено дескрипторов: %d", len(descriptors))
 
@@ -408,7 +414,7 @@ def run_predict(args) -> None:
         image,
         histogram,
         predicted_class=predicted_class,
-        keypoints=keypoints,
+        keypoints=None, # @todo поменять на keypoints. с ними появляются кружки на изображениях картинки
         save_path=combined_path,
     )
     logger.info("Сохранено: %s, %s", histogram_path, combined_path)

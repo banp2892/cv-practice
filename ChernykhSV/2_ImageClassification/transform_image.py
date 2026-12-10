@@ -143,7 +143,7 @@ class CnnExtractorBase(FeatureExtractor, ABC): # для извлечения д�
 
 
         # нормируем для k-means
-        row_norms = np.linalg.norm(descriptors, axis=1, keepdims=True) + 1e-07 # считаем норму по каждой строке axis = 1 
+        row_norms = np.linalg.norm(descriptors, axis=1, keepdims=True) + 1e-07 # считаем норму по каждой строке axis = 1  # @todo убрали нормализацию для convnext
         descriptors = descriptors / row_norms # нормируем дескрипторы, они представляют единичную сферу 2049 мерную)
 
         self._descriptors_size = channel
