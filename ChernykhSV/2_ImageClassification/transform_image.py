@@ -192,49 +192,49 @@ class CnnExtractorBase(FeatureExtractor, ABC):
         return torch.from_numpy(blob).to(self._device)
 
     def detect_and_compute(self, img: np.ndarray) -> tuple[list, np.ndarray]:
-        """извлекает плотную сетку признаков из карты активаций cnn и формирует keypoints.
+        """Извлекает плотную сетку признаков из карты активаций CNN и формирует keypoints.
 
         Args:
             img (np.ndarray): входное изображение.
 
         Raises:
-            ValueError: если изображение равно none или выход модели не является 4d-тензором.
+            ValueError: если изображение равно None или выход модели не является 4D-тензором.
 
         Returns:
             tuple[list, np.ndarray]: список синтетических ключевых точек и массив дескрипторов (N, C).
         """
-
         if img is None:
             raise ValueError("Изображение не может быть None")
 
-        # нормализуем изображение и получаем карту признаков без вычисления градиентов
+        # предобработка (resize, перевод в tensor, нормализация) и прогон через сеть
         normalized_img = self._normalize(img)
         with torch.inference_mode():
             feature_map = self._model(normalized_img)
 
-        # базовый метод рассчитан на 4d-тензор формата (B, C, fh, fw)
+        # ожидаем выход CNN в виде 4D-тензора: (батч, каналы, высота_карты, ширина_карты)
         if feature_map.ndim != 4:
             raise ValueError(
                 f"Ожидается 4-мерный тензор, получен {feature_map.ndim}-мерный тензор"
             )
 
-        # переводим карту признаков первого элемента батча в таблицу дескрипторов (N, C)
+        # берём 1-е изображение из батча: (C, fh, fw) -> (fh, fw, C) -> матрица (fh*fw, C) на CPU
         channel = feature_map.shape[1]
         descriptors = feature_map[0].permute(1, 2, 0).reshape(-1, channel)
         descriptors = descriptors.cpu().numpy().astype(np.float32, copy=False)
 
-        # построчно l2-нормируем дескрипторы для кластеризации k-means
+        # приводим каждый вектор-дескриптор к единичной длине (L2-норма); 1e-07 защищает от деления на 0. Евклидова норма каждой строчки => одномерный массив из 49 чисел
         row_norms = np.linalg.norm(descriptors, axis=1, keepdims=True) + 1e-07
-        descriptors = descriptors / row_norms
+        descriptors = descriptors / row_norms # каждая строка (2048 чисел дескриптора) делится на свою норму (корень суммы квадратов элементов 2048-ми)
 
-        # кэшируем размерность дескриптора для свойства descriptor_size
+        # запоминаем длину одного дескриптора для последующих обращений к descriptor_size
         self._descriptors_size = channel
 
-        # проецируем центры ячеек сетки признаков (fh, fw) на координаты исходного кадра (h, w)
+        # сколько пикселей исходного кадра приходится на одну ячейку карты признаков
         h, w = img.shape[:2]
         fh, fw = feature_map.shape[2], feature_map.shape[3]
         scale_h, scale_w = h / fh, w / fw
 
+        # строим ключевую точку в центре каждой ячейки сетки (fh, fw) в координатах исходного кадра
         keypoints = []
         for i in range(fh):
             for j in range(fw):
@@ -276,7 +276,7 @@ class SIFTExtractor(ClassicalExtractor):
             img (np.ndarray): входное изображение в формате grayscale или bgr.
 
         Returns:
-            tuple[list, np.ndarray]: список ключевых точек и массив дескрипторов (N, 128) float32.
+            tuple[list, np.ndarray]: список ключевых точек и массив дескрипторов (N, 128) float32. N - число найденных точек.
         """
 
         # sift работает по одноканальному изображению в оттенках серого
@@ -320,17 +320,24 @@ class KAZEExtractor(ClassicalExtractor):
 
 
 class ResNet50Extractor(CnnExtractorBase):
-    """экстрактор признаков на базе resnet-50 с весами imagenet."""
+    """экстрактор признаков на базе resnet-50 с весами imagenet.
+
+    принимает нормализованный батч изображений (B, 3, H, W) — по умолчанию
+    224x224 - и возвращает карту признаков (B, 2048, H//32, W//32), то есть
+    (B, 2048, 7, 7) при входе 224x224.
+    """
 
     def _build_model(self):
         """возвращает последовательность слоев resnet-50 до layer4 без avgpool и fc.
 
+        на входе ожидает тензор (B, 3, H, W); на выходе выдает 4d-карту признаков
+        (B, 2048, fh, fw) с уменьшением пространственного разрешения в 32 раза.
+
         Returns:
             torch.nn.Module: усеченная модель resnet-50 для извлечения карт признаков.
         """
-
         base = resnet50(weights=ResNet50_Weights.DEFAULT)
-        # отбрасываем глобальный пулинг и классификатор, чтобы сохранить пространственную сетку
+        # отбрасываем avgpool и fc, чтобы сохранить карту признаков (B, 2048, fh, fw)
         return torch.nn.Sequential(
             base.conv1,
             base.bn1,
@@ -344,24 +351,35 @@ class ResNet50Extractor(CnnExtractorBase):
 
 
 class MobileNetV3Extractor(CnnExtractorBase):
-    """экстрактор признаков на базе mobilenet_v3_large с весами imagenet."""
+    """экстрактор признаков на базе mobilenet_v3_large с весами imagenet.
+
+    принимает нормализованный батч изображений (B, 3, H, W) — по умолчанию
+    224x224 — и возвращает карту признаков (B, 960, H//32, W//32), то есть
+    (B, 960, 7, 7) при входе 224x224.
+    """
 
     def _build_model(self):
         """возвращает сверточный ствол features модели mobilenet_v3_large.
 
+        на входе ожидает тензор (B, 3, H, W); на выходе выдает 4d-карту признаков
+        (B, 960, fh, fw) с уменьшением пространственного разрешения в 32 раза.
+
         Returns:
             torch.nn.Module: модуль base.features без классификационной головы.
         """
-
         base = mobilenet_v3_large(weights=MobileNet_V3_Large_Weights.DEFAULT)
-        # берем только блок features для получения пространственной карты признаков
+        # берем только блок features для получения карты признаков (B, 960, fh, fw)
         return base.features
 
 
 
-
 class EVA02Extractor(FeatureExtractor):
-    """экстрактор патч-токенов на базе модели eva-02 base из библиотеки timm."""
+    """экстрактор патч-токенов на базе модели eva-02 base из библиотеки timm.
+
+    принимает изображение в формате bgr (h, w, 3), приводит к целевому размеру
+    (по умолчанию 448x448), прогоняет через vision transformer и возвращает
+    матрицу патч-токенов (grid*grid, 768) вместе с синтетическими keypoints.
+    """
 
     name = "eva02"
 
@@ -369,26 +387,26 @@ class EVA02Extractor(FeatureExtractor):
         """инициализирует модель eva-02 и препроцессинг для извлечения признаков.
 
         Args:
-            input_size (int): целевой размер входного изображения.
+            input_size (int): целевой размер стороны входного изображения для модели.
             device (str): устройство для вычислений (auto, cpu, cuda или cuda:N).
         """
 
         self.input_size = input_size
         self._device = CnnExtractorBase._choosing_device(device)
 
-        # загружаем предобученную модель без классификационной головы
+        # загружаем предобученную модель без головы классификации (num_classes=0)
         self._model = (
             timm.create_model(
                 "eva02_base_patch14_448.mim_in22k_ft_in22k_in1k",
                 pretrained=True,
-                num_classes=0, # убираем классификатор (=0)
+                num_classes=0,
             )
             .eval()
             .to(self._device)
             .requires_grad_(False)
         )
 
-        # строим стандартный трансформатор изображений под конфигурацию модели
+        # собираем стандартный препроцессинг (resize, to_tensor, нормализация) под конфиг модели
         data_config = timm.data.resolve_model_data_config(self._model)
         self._transform = timm.data.create_transform(
             **data_config, is_training=False
@@ -410,20 +428,20 @@ class EVA02Extractor(FeatureExtractor):
         if img is None:
             raise ValueError("EVA02Extractor: получено None")
 
-        # переводим изображение из bgr в rgb и в pil.Image для трансформаций timm
+        # opencv читает в bgr, а timm/pil ждут rgb; unsqueeze(0) добавляет ось батча -> (1, 3, H, W)
         rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
         pil = Image.fromarray(rgb)
         tensor = self._transform(pil).unsqueeze(0).to(self._device)
 
-        # извлекаем токены признаков без вычисления градиентов и отбрасываем cls-токен
+        # forward_features возвращает (1, 1 + grid*grid, 768): убираем cls-токен [1:] и ось батча [0]
         with torch.inference_mode():
             features = self._model.forward_features(tensor)
             descriptors = features[:, 1:, :][0].cpu().numpy().astype(np.float32)
 
-        # нормируем каждый токен по l2-норме для совместимости с k-means
+        # приводим каждый токен длины 768 к единичной l2-норме; 1e-7 защищает от деления на ноль
         descriptors /= np.linalg.norm(descriptors, axis=1, keepdims=True) + 1e-7
 
-        # строим сетку центров патчей (patch_size = 14) в координатах исходного изображения
+        # число патчей по одной стороне при размере патча 14x14; проецируем центры на исходный кадр (h, w)
         grid = self.input_size // 14
         h, w = img.shape[:2]
         cw, ch = w / grid, h / grid
