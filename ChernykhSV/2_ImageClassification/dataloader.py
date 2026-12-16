@@ -6,113 +6,140 @@ import os
 from utils import list_image_files
 
 class DataLoader(ABC):
+    """абстрактный интерфейс загрузчика датасета с путями к изображениям и метками."""
 
-    @property # атрибут, а не метод класса
+    @property
     @abstractmethod
     def class_names(self) -> list[str]:
-        """Список имен классов в фиксированном порядке"""
+        """возвращает список имен классов в фиксированном порядке индексов.
+
+        Returns:
+            list[str]: упорядоченный список названий классов.
+        """
+
         pass
 
     @abstractmethod
     def load(self, split: str) -> tuple[list[str], list[int]]:
-        """Загружаем разбиение.
+        """загружает пути к изображениям и соответствующие числовые метки для разбиения.
 
         Args:
-            split (str): "trainval" | "test" 
+            split (str): название разбиения выборки (например, trainval или test).
 
         Returns:
-            tuple[list[str], list[int]]: (path, labels) - пути к изображениям и их метки
+            tuple[list[str], list[int]]: кортеж (paths, labels), где paths - пути к файлам,
+                а labels - целочисленные метки классов.
         """
+
         pass
 
 
 class LandmarksDataLoader(DataLoader):
-    """ Загрузчик датасета. Нужно указать путь к <root> в котором лежит датасет разбитый на папки: "test" и "trainval" в каждой из которых подпапки "ExtDataset" и "NNSUDataset"
-    Структура:
-        <root>/
-        ├── trainval/
-        │   ├── NNSUDataset/
-        │   │   ├── 01_Класс/
-        │   │   │   ├── img1.jpg
-        │   │   │   └── img2.jpg
-        │   │   └── 02_Класс/...
-        │   └── ExtDataset/...
-        └── test/
-            └── ...
-    """
+    """загрузчик датасета архитектурных объектов со структурой root/split/source/class_name."""
+
     test_or_trainval = ("test", "trainval")
     ext_or_nnsu = ("ExtDataset", "NNSUDataset")
 
-    def __init__(self, root: str, sources: tuple[str,...] = ext_or_nnsu) -> None:
-        # проверка root
+    def __init__(self, root: str, sources: tuple[str, ...] = ext_or_nnsu) -> None:
+        """проверяет корневой каталог и источники данных, затем собирает список классов.
+
+        Args:
+            root (str): корневой путь к датасету с папками разбиений test и trainval.
+            sources (tuple[str, ...]): кортеж используемых источников данных (по умолчанию все доступные).
+
+        Raises:
+            FileNotFoundError: если корневая директория root не существует.
+            ValueError: если в sources передано недопустимое имя источника или не найдено классов.
+        """
+
         if not os.path.isdir(root):
             raise FileNotFoundError(f"Директория не найдена: {root}")
-        # проверка 
+
+        # проверяем каждое имя источника до сохранения конфигурации
         for source in sources:
             if source not in self.ext_or_nnsu:
-                raise ValueError(f"Неправильный источник: {source}" f"Допустимые: {' ,'.join(self.ext_or_nnsu)} ")
+                raise ValueError(
+                    f"Неправильный источник: {source}. "
+                    f"Допустимые: {', '.join(self.ext_or_nnsu)}"
+                )
 
         self.root = root
         self.sources = list(sources)
         self._class_names = self._collect_class_names()
 
     def _collect_class_names(self) -> list[str]:
-        """Собирает имена классов со всех test_or_trainval и ext_or_nnsu
+        """собирает единый отсортированный список имен классов по всем разбиениям и источникам.
 
         Raises:
-            ValueError: Если не было найдено ни одного класса по указанному пути.
+            ValueError: если ни в одной директории источников не найдено папок классов.
 
         Returns:
-            list[str]: список классов (папок с картинками) найденных внутри ../root/ со всех подпапок с определенными названиями (названия из test_or_trainval/ext_or_nnsu)
+            list[str]: отсортированный список уникальных названий классов.
         """
-        names = set() # неповторяющееся множество
+
+        names = set()
+        # собираем классы по всем разбиениям и источникам, чтобы индексы меток были едиными
         for split in self.test_or_trainval:
             for source in self.ext_or_nnsu:
-                source_dir = os.path.join(self.root,split,source) # путь к папкам с классифицированными изображениями
+                source_dir = os.path.join(self.root, split, source)
                 if not os.path.isdir(source_dir):
-                    continue #@todo добавить обработку или выброс исключения
+                    continue
                 for name in os.listdir(source_dir):
                     if os.path.isdir(os.path.join(source_dir, name)):
                         names.add(name)
-        if len(names) ==0:
+
+        if not names:
             raise ValueError(f"В {self.root} не найдено ни одного класса")
         return sorted(names)
 
     @property
     def class_names(self) -> list[str]:
-        return self._class_names
-        
-    def load(self, split: str) -> tuple[list[str], list[int]]:
-        """Собирает пути и метки для заданного split.
-
-        Args:
-            split (str): "trainval" или "test" (test_or_trainval)
+        """возвращает отсортированный список имен классов датасета.
 
         Returns:
-            tuple[list[str], list[int]]: (paths, labels): paths - пути к изображению, labels - метки (числа) к какому классу (из какой папки было взято изображение) принадлежит.
+            list[str]: список названий классов.
         """
-        # проверяем, правильно ли указан split
+
+        return self._class_names
+
+    def load(self, split: str) -> tuple[list[str], list[int]]:
+        """загружает пути к изображениям и числовые метки классов для указанного split.
+
+        Args:
+            split (str): название разбиения выборки (например, trainval или test).
+
+        Raises:
+            ValueError: если передан неизвестный split или в разбиении не найдено изображений.
+            FileNotFoundError: если отсутствует директория выбранного источника для данного split.
+
+        Returns:
+            tuple[list[str], list[int]]: кортеж (paths, labels) со списками путей и меток классов.
+        """
+
         if split not in self.test_or_trainval:
-            raise ValueError(f"Неизвестный split:{split}" f"Доступны:{', '.join(self.test_or_trainval)}")
+            raise ValueError(
+                f"Неизвестный split: {split}. "
+                f"Доступны: {', '.join(self.test_or_trainval)}"
+            )
 
         paths, labels = [], []
-        # проходимся по всем подпапкам из root/split/ и собираем для каждой папки (метки) все ее изображения (пути к ним)
+        # обходим только выбранные источники для запрошенного разбиения
         for source in self.sources:
-            source_dir = os.path.join(self.root, split, source) # путь к папке с классами
+            source_dir = os.path.join(self.root, split, source)
             if not os.path.isdir(source_dir):
-                raise FileNotFoundError(f"Дирректория не найдена: {source_dir}")
+                raise FileNotFoundError(f"Директория не найдена: {source_dir}")
 
-            # проходимся по всем классам
+            # номер метки соответствует позиции класса в фиксированном списке self._class_names
             for number_label, class_name in enumerate(self.class_names):
                 class_dir = os.path.join(source_dir, class_name)
                 if not os.path.isdir(class_dir):
-                    continue #raise FileNotFoundError(f"Неправильно указан путь к папке с классом: {class_dir}")
+                    continue
                 for path in list_image_files(class_dir):
                     paths.append(path)
                     labels.append(number_label)
 
         if not paths:
-            raise ValueError(f"В '{split}' не найдено не одной картинки")
+            raise ValueError(f"В '{split}' не найдено ни одной картинки")
         return paths, labels
                 
 
