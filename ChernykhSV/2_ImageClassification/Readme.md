@@ -240,20 +240,121 @@ Dataset/
 
 ## Результаты.
 
-| **Number** | **Extractor** | **Classifier** | **K** | **Accuracy** |
+| Number | Extractor | Classifier | K | Accuracy |
 | ---------- | ------------- | -------------- | ----- | ------------ |
-| 1          | eva02         | rf             | 200   | **0.9146**   |
-| 2          | eva02         | logreg         | 300   | **0.8951**   |
-| 3          | eva02         | svm            | 300   | **0.8819**   |
-| 4          | mobilenet_v3  | logreg         | 2000  | **0.6780**   |
-| 5          | mobilenet_v3  | rf             | 1000  | **0.6572**   |
-| 6          | resnet50      | logreg         | 2000  | **0.6138**   |
-| 7          | mobilenet_v3  | svm            | 500   | **0.5969**   |
-| 8          | sift          | svm            | 900   | **0.5901**   |
-| 9          | resnet50      | rf             | 1000  | **0.5799**   |
-| 10         | resnet50      | svm            | 2000  | **0.5276**   |
+| 1          | eva02         | rf             | 200   | 0.9146   |
+| 2          | eva02         | logreg         | 300   | 0.8951   |
+| 3          | eva02         | svm            | 300   | 0.8819   |
+| 4          | mobilenet_v3  | logreg         | 2000  | 0.6780   |
+| 5          | mobilenet_v3  | rf             | 1000  | 0.6572   |
+| 6          | resnet50      | logreg         | 2000  | 0.6138   |
+| 7          | mobilenet_v3  | svm            | 500   | 0.5969   |
+| 8          | sift          | svm            | 900   | 0.5901   |
+| 9          | resnet50      | rf             | 1000  | 0.5799   |
+| 10         | resnet50      | svm            | 2000  | 0.5276   |
+
+| Класс                                  | Accuracy | Кол-во фото | Верно (оценка) |
+| ------------------------------------------ | ------------ | --------------- | ------------------ |
+| `09_NizhnyNovgorodCathedralMosque`         | 1.000    | 44              | 44                 |
+| `28_StPeterSaviorOnSpilledBlood`           | 1.000    | 23              | 23                 |
+| `20_StPeterRussianMuseum`                  | 1.000    | 22              | 22                 |
+| `23_Nizhpolograf`                          | 1.000    | 17              | 17                 |
+| `07_StateBank`                             | 0.981    | 161             | 158                |
+| `18_MoscowCathedralOfChristTheSavior`      | 0.980    | 50              | 49                 |
+| `19_StPeterStIsaacsCathedral`              | 0.978    | 45              | 44                 |
+| `08_PalaceOfLabor`                         | 0.971    | 102             | 99                 |
+| `10_AlexanderNevskyCathedral`              | 0.965    | 143             | 138                |
+| `11_SpasskyOldFairCathedral`               | 0.965    | 57              | 55                 |
+| `14_MoscowKremlin`                         | 0.965    | 57              | 55                 |
+| `21_StPeterKazanCathedral`                 | 0.956    | 45              | 43                 |
+| `03_RukavishnikovEstate`                   | 0.950    | 140             | 133                |
+| `22_SirotkinHouse`                         | 0.947    | 19              | 18                 |
+| `05_PecherskyAscensionMonastery`           | 0.946    | 112             | 106                |
+| `02_ChkalovStaircase`                      | 0.945    | 163             | 154                |
+| `00_Other`                                 | 0.938    | 32              | 30                 |
+| `01_NizhnyNovgorodKremlin`                 | 0.937    | 270             | 253                |
+| `27_StPeterSingerHouse`                    | 0.926    | 27              | 25                 |
+| `04_ArkhangelskCathedral`                  | 0.919    | 99              | 91                 |
+| `13_StPetersburgHermitage`                 | 0.904    | 52              | 47                 |
+| `17_MoscowStBasilsCathedral`               | 0.891    | 46              | 41                 |
+| `12_NizhnyNovgorodFair`                    | 0.870    | 193             | 168                |
+| `26_StPeterSmolnyCathedral`                | 0.857    | 14              | 12                 |
+| `06_ChurchOfTheNativity`                   | 0.849    | 179             | 152                |
+| `24_MoscowPashkovHouse`                    | 0.826    | 23              | 19                 |
+| `15_NNStateAcademicDramaTheaterGorky`      | 0.767    | 103             | 79                 |
+| `16_ChurchOfTheNativityWithTheRoyalChapel` | 0.568    | 88              | 50                 |
+
 
 Лучшая связка в целом: eva02 + rf (K = 200) 0.9146.
 Лучшая связка среди CNN: mobilenet_v3 + logreg (K = 2000) - 0.6780.
 Лучшая связка среди классических методов: sift + svm (K = 900) - 0.5901.
 
+
+## Инструкция запуска
+
+### Установка.
+
+==Как активировать окружение==
+- Запускаем `anaconda prompt`
+``` Powershell
+python -m venv .venv                 # Создание окружения
+cd "папка, где находится проект"
+. ./.venv/Scripts/activate           # Активиция окружения
+```
+
+==Установка библиотек==
+``` powershell
+pip install -r requirments.txt
+ИЛИ
+pip install opencv-python, numpy, cv2
+ПРОВЕРКА УСТАНОВЛЕННЫХ ПАКЕТОВ
+pip list
+```
+
+==Клонирование репозитория с кодом==
+``` powershell
+git clone https://github.com/banp2892/cv-practice/tree/Lab2-Chernykh-SV-PMop3
+```
+
+### Запуск (обучающая и тестовая выборки).
+
+==Как посмотреть список возможных флагов запуска?==
+``` powershell
+python main.py -h
+```
+
+==Обучение классификатора на заданном датасете==
+``` powershell
+
+SIFT, SVM, K=1000
+python main.py -m train --extractor sift --classifier svm --vocab-size 1000 --max-descriptors 1_000_000 --data-root Dataset
+
+ResNet50, SVM, K=1000
+python main.py -m train --extractor resnet50 --classifier svm --vocab-size 1000 --max-descriptors 1_000_000 --data-root Dataset
+
+Eva02, RF, K=200
+python main.py -m train --data-root Dataset --extractor eva02 --classifier rf --vocab-size 200
+
+```
+
+==Тестирование классификатора==
+``` powershell
+SIFT, SVM, K=1000
+python main.py -m test --data-root Dataset --model-path models/sift_svm_k1000.joblib
+
+ResNet50, SVM, K=1000
+python main.py -m test --data-root Dataset --model-path models/resnet50_svm_k1000.joblib
+
+Eva02, RF, K=200
+python main.py -m test --data-root Dataset --model-path models/eva02_rf_k200.joblib
+
+```
+
+### Предсказание для конкретной картинки с использованием обученного классификатора.
+
+``` PowerShell
+
+Eva02, RF, K=200
+python main.py --mode predict `--model-path "model_and_photo\eva02_rf_k200.joblib" ` --image "model_and_photo\name.jpg"
+
+```
