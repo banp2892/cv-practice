@@ -302,18 +302,16 @@ cd "папка, где находится проект"
 . ./.venv/Scripts/activate           # Активиция окружения
 ```
 
-==Установка библиотек==
-``` powershell
-pip install -r requirments.txt
-ИЛИ
-pip install opencv-python, numpy, cv2
-ПРОВЕРКА УСТАНОВЛЕННЫХ ПАКЕТОВ
-pip list
-```
-
 ==Клонирование репозитория с кодом==
 ``` powershell
 git clone https://github.com/banp2892/cv-practice/tree/Lab2-Chernykh-SV-PMop3
+```
+
+==Установка библиотек==
+``` powershell
+pip install -r requirements.txt
+ПРОВЕРКА УСТАНОВЛЕННЫХ ПАКЕТОВ
+pip list
 ```
 
 ### Запуск (обучающая и тестовая выборки).
@@ -327,10 +325,10 @@ python main.py -h
 ``` powershell
 
 SIFT, SVM, K=1000
-python main.py -m train --extractor sift --classifier svm --vocab-size 1000 --max-descriptors 1_000_000 --data-root Dataset
+python main.py -m train --data-root Dataset --extractor sift --classifier svm --vocab-size 1000
 
 ResNet50, SVM, K=1000
-python main.py -m train --extractor resnet50 --classifier svm --vocab-size 1000 --max-descriptors 1_000_000 --data-root Dataset
+python main.py -m train --data-root Dataset --extractor resnet50 --classifier svm --vocab-size 1000 
 
 Eva02, RF, K=200
 python main.py -m train --data-root Dataset --extractor eva02 --classifier rf --vocab-size 200
