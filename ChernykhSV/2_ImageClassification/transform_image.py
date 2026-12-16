@@ -9,10 +9,8 @@ from PIL import Image
 import timm
 import torch
 from torchvision.models import (
-    ConvNeXt_Base_Weights,
     MobileNet_V3_Large_Weights,
     ResNet50_Weights,
-    convnext_base,
     mobilenet_v3_large,
     resnet50,
 )
@@ -60,7 +58,6 @@ class FeatureExtractor(ABC):
             "kaze": KAZEExtractor,
             "resnet50": ResNet50Extractor,
             "mobilenet_v3": MobileNetV3Extractor,
-            "convnext_b": ConvNeXtBaseExtractor,
             "eva02": EVA02Extractor,
         }
 
@@ -156,13 +153,15 @@ class CnnExtractorBase(FeatureExtractor, ABC):
         return self._descriptors_size
 
     def _normalize(self, img: np.ndarray) -> torch.Tensor:
-        """нормализует изображение и преобразует его в тензор для подачи в модель.
+        """нормализует изображение, приводит его к статистикам imagenet и преобразует в тензор для модели.
 
         Args:
             img (np.ndarray): входное изображение (grayscale, bgr или bgra).
 
         Returns:
-            torch.Tensor: нормализованный тензор формы (1, 3, H, W) на целевом устройстве.
+            torch.Tensor: нормализованный тензор (с учетом mean и std imagenet) формы (1, 3, H, W)
+                на целевом устройстве, где 1 - размер батча (одно изображение), 3 - число каналов (RGB),
+                H - высота и W - ширина после приведения к размеру входа сети.
         """
 
         # приводим вход к 3-канальному bgr для единообразной предобработки
@@ -359,21 +358,6 @@ class MobileNetV3Extractor(CnnExtractorBase):
         return base.features
 
 
-class ConvNeXtBaseExtractor(CnnExtractorBase):
-    """экстрактор признаков на базе convnext-base с весами imagenet-1k."""
-
-    name = "convnext_b"
-
-    def _build_model(self):
-        """возвращает блок features модели convnext-base.
-
-        Returns:
-            torch.nn.Module: модуль base.features без пулинга и классификатора.
-        """
-
-        base = convnext_base(weights=ConvNeXt_Base_Weights.IMAGENET1K_V1)
-        # используем выход base.features (для входа 224x224 размер карты 7x7 при 1024 каналах)
-        return base.features
 
 
 class EVA02Extractor(FeatureExtractor):
@@ -397,7 +381,7 @@ class EVA02Extractor(FeatureExtractor):
             timm.create_model(
                 "eva02_base_patch14_448.mim_in22k_ft_in22k_in1k",
                 pretrained=True,
-                num_classes=0,
+                num_classes=0, # убираем классификатор (=0)
             )
             .eval()
             .to(self._device)

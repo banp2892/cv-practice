@@ -48,8 +48,7 @@ def cli_argument_parser() -> argparse.Namespace:
 
     # общие
     parser.add_argument("--extractor", default="sift",
-                    choices=["sift", "kaze", "resnet50", "mobilenet_v3",
-                             "convnext_b", "eva02"],
+                    choices=["sift", "kaze", "resnet50", "mobilenet_v3", "eva02"],
                     help="Метод извлечения дескрипторов")
     parser.add_argument("--device", default="auto",
                         choices=["auto", "cuda", "cpu"],
@@ -499,7 +498,7 @@ def _create_extractor(name: str, device: str = "auto") -> FeatureExtractor:
     normalized_name = name.lower()
 
     # классические дескрипторы (sift, kaze) работают на cpu через opencv и не принимают device
-    cnn_extractors = {"resnet50", "mobilenet_v3", "convnext_b", "eva02"}
+    cnn_extractors = {"resnet50", "mobilenet_v3", "eva02"}
     if normalized_name in cnn_extractors:
         logger.info("Создание %s на устройстве %s", normalized_name, device)
         return FeatureExtractor.create(normalized_name, device=device)
