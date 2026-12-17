@@ -4,7 +4,7 @@ import os
 import numpy as np
 import cv2
 
-IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.bmp']
+IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".bmp")
 
 
 class FrameReader(ABC):
@@ -54,11 +54,11 @@ class ImageSequenceReader(FrameReader):
 
     def __init__(self, folder_path: str) -> None:
         self.folder_path = folder_path
-        image_files = []
+        self.image_files = []
         for f in os.listdir(folder_path):
             if f.lower().endswith(IMAGE_EXTENSIONS):
                 full_path = os.path.join(folder_path, f)
-                image_files.append(full_path)
+                self.image_files.append(full_path)
         self.index = 0
 
     def read_frame(self) -> np.ndarray:

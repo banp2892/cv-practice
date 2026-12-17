@@ -135,7 +135,7 @@ class RtDetr(ModelWrapper):
     CAR_CLASS_ID = 2  # индекс класса 'car' в COCO-80
 
     def set_input(self, frame: np.ndarray):
-        # Прямой ресайз до 640x640, BGR -> RGB, нормализация [0, 1], тензор (1, 3, 640, 640)
+        # прямой ресайз до 640x640, BGR -> RGB, нормализация [0, 1], тензор (1, 3, 640, 640)
         blob = cv2.dnn.blobFromImage(
             frame,
             scalefactor=1 / 255.0,
@@ -155,14 +155,14 @@ class RtDetr(ModelWrapper):
         height, width = frame_shape[:2]
         results = []
 
-        # Формат строки: [cx, cy, w, h, score, class_id], координаты нормированы в [0, 1]
+        # формат строки: [cx, cy, w, h, score, class_id], координаты нормированы в [0, 1]
         for row in output[0]:
             cx, cy, w, h, score, class_id = row
 
             if score < self.conf_threshold or int(class_id) != self.CAR_CLASS_ID:
                 continue
 
-            # Переводим из [cx, cy, w, h] (0..1) в [x1, y1, x2, y2] (пиксели кадра)
+            # переводим из [cx, cy, w, h] (0..1) в [x1, y1, x2, y2] (пиксели кадра)
             x1 = (cx - w / 2.0) * width
             y1 = (cy - h / 2.0) * height
             x2 = (cx + w / 2.0) * width

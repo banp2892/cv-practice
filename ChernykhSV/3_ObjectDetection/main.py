@@ -1,13 +1,20 @@
 import argparse
 import os
 import sys
-import cv2
+import time
 
+from pipelines import image_inference_pipeline, video_inference_pipeline, draw_rectangles
 from model_wrapper import ACCESS_MODEL_NAME, create_model
+from frame_reader import ImageReader, VideoReader, ImageSequenceReader
+from frame_writer import FrameWriter
+from evaluation import load_ground_truth, calculate_frame_stats, calculate_metrics
+
+IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".bmp")
+VIDEO_EXTENSIONS = (".mp4", ".avi", ".mov", ".mkv", ".webm")
 
 
 def cli_parse_argument():
-    parser = argparse.ArgumentParser(description="Парсер аргументов командной строки")
+    parser = argparse.ArgumentParser(description="Детектирование объектов (класс CAR) через OpenCV DNN")
     parser.add_argument(
         "--mode",
         type=str,
@@ -15,77 +22,123 @@ def cli_parse_argument():
         required=True,
         help="Режим работы: test или validation",
     )
-
     parser.add_argument(
         "--model",
         type=str,
-        choices=["yolo", "rtdetr", "model3"], # @todo дописать имена моделей
+        choices=list(ACCESS_MODEL_NAME.keys()),
         default="yolo",
         help="Выбор модели детектирования",
     )
-
-    # пути к файлам
-    parser.add_argument("--path-to-markers", type=str, help="Путь к файлу с разметкой объектов")
+    parser.add_argument("--path-to-markers", type=str, help="Путь к файлу разметки mov03478_bboxes.txt")
     parser.add_argument("--input", type=str, required=True, help="Путь к фото, видео или папке с кадрами")
-    parser.add_argument("--output", type=str, default="./output", help="Папка для сохранения результатов")
-
-    # пороги
+    parser.add_argument("--output", type=str, default=None, help="Папка или видеофайл для сохранения результатов")
     parser.add_argument("--confidence-threshold", type=float, default=0.5, help="Порог уверенности")
     parser.add_argument("--nms-threshold", type=float, default=0.4, help="Порог NMS")
-    parser.add_argument("--iou-threshold", type=float, default=0.5, help="Порог IoU")
-
+    parser.add_argument("--iou-threshold", type=float, default=0.5, help="Порог IoU для валидации")
+    parser.add_argument("--max-frames", type=int, default=None, help="Лимит кадров (для быстрой проверки)")
     return parser.parse_args()
 
 
-def draw_rectangles(image, detections):
-    """рисует рамки и подписи на копии кадра."""
-    result = image.copy()
-    for det in detections:
-        x1, y1, x2, y2 = det["box"]
-        label = f'{det["class_name"]} {det["confidence"]:.2f}'
-        cv2.rectangle(result, (x1, y1), (x2, y2), (40, 220, 40), 2)
-        cv2.putText(
-            result,
-            label,
-            (x1, max(y1 - 8, 20)),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.6,
-            (40, 220, 40),
-            2,
-            cv2.LINE_AA,
-        )
-    return result
+def create_reader(input_path: str):
+    if os.path.isdir(input_path):
+        return ImageSequenceReader(input_path)
+    if input_path.lower().endswith(VIDEO_EXTENSIONS):
+        return VideoReader(input_path)
+    if input_path.lower().endswith(IMAGE_EXTENSIONS):
+        return ImageReader(input_path)
+    raise ValueError(f"Неподдерживаемый источник: {input_path}")
 
 
 def main():
     args = cli_parse_argument()
 
-    # создаём модель через фабрику
     model = create_model(
         model_name=args.model,
         conf_threshold=args.confidence_threshold,
         nms_threshold=args.nms_threshold,
     )
+    reader = create_reader(args.input)
+    writer = FrameWriter.create(args.output) if args.output else None
+
+    start_time = time.perf_counter()
 
     if args.mode == "test":
+        if isinstance(reader, ImageReader):
+            frame = reader.read_frame()
+            detections = image_inference_pipeline(model, frame, writer=writer)
+            print(f"Найдено объектов: {len(detections)}")
+            for det in detections:
+                print(det)
+            processed = 1
+        else:
+            results = video_inference_pipeline(
+                model,
+                reader,
+                writer=writer,
+                max_frames=args.max_frames,
+            )
+            processed = len(results)
 
-        frame = cv2.imread(args.input)
-        if frame is None:
-            raise FileNotFoundError(f"Не удалось открыть изображение: {args.input}")
+        elapsed = time.perf_counter() - start_time
+        fps = processed / elapsed if elapsed > 0 else 0.0
+        print(f"\nОбработано кадров: {processed}, время: {elapsed:.2f} с, FPS: {fps:.2f}")
+        return 0
 
-        detections = model.detect(frame)
+    # --- Режим validation ---
+    if not args.path_to_markers:
+        raise ValueError("Для режима validation укажи --path-to-markers")
+    ground_truth = load_ground_truth(args.path_to_markers, target_class="CAR")
 
-        # выводим найденные рамки в консоль
-        print(f"Найдено объектов: {len(detections)}")
-        for det in detections:
-            print(det)
+    if writer is not None:
+        writer.open()
 
-        # рисуем рамки и сохраняем результат в папку --output
-        os.makedirs(args.output, exist_ok=True)
-        out_path = os.path.join(args.output, "result.jpg")
-        annotated = draw_rectangles(frame, detections)
-        cv2.imwrite(out_path, annotated)
-        print(f"Результат сохранён в: {out_path}")
+    total_tp = total_fp = total_fn = 0
+    processed = 0
+
+    try:
+        while True:
+            if args.max_frames is not None and processed >= args.max_frames:
+                break
+
+            try:
+                frame = reader.read_frame()
+            except ValueError:
+                break
+
+            if frame is None:
+                break
+
+            detections = model.detect(frame)
+            gt_boxes = ground_truth.get(processed, [])
+            tp, fp, fn = calculate_frame_stats(gt_boxes, detections, args.iou_threshold)
+            total_tp += tp
+            total_fp += fp
+            total_fn += fn
+
+            if processed % 100 == 0:
+                print(f"[frame {processed}] GT={len(gt_boxes)} det={len(detections)} TP={tp} FP={fp} FN={fn}")
+
+            if writer is not None:
+                writer.write(frame,processed)
+
+            processed += 1
+    finally:
+        if hasattr(reader, "release"):
+            reader.release()
+        if writer is not None:
+            writer.release()
+
+    elapsed = time.perf_counter() - start_time
+    fps = processed / elapsed if elapsed > 0 else 0.0
+    print(f"\nОбработано кадров: {processed}, время: {elapsed:.2f} с, FPS: {fps:.2f}")
+
+    metrics = calculate_metrics(total_tp, total_fp, total_fn)
+    print(
+        f"Итоговые метрики ({args.model}, conf={args.confidence_threshold}, iou={args.iou_threshold}):\n"
+        f"  TP={metrics['tp']}, FP={metrics['fp']}, FN={metrics['fn']}\n"
+        f"  TPR = {metrics['tpr']:.4f} ({metrics['tpr'] * 100:.2f}%)\n"
+        f"  FDR = {metrics['fdr']:.4f} ({metrics['fdr'] * 100:.2f}%)"
+    )
 
     return 0
 
