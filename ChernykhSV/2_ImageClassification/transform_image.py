@@ -409,12 +409,7 @@ class EVA02Extractor(FeatureExtractor):
 
     name = "eva02"
 
-    def __init__(
-        self,
-        input_size: int = 448,
-        device: str = "auto",
-        layer_name: str | None = None,
-    ):
+    def __init__(self, input_size: int = 448, device: str = "auto", layer_name: str | None = None,):
         """инициализирует модель eva-02, препроцессинг и последовательность слоев до layer_name.
 
         доступные слои: blocks.0 .. blocks.11 (или просто индекс '0' .. '11');
@@ -423,8 +418,8 @@ class EVA02Extractor(FeatureExtractor):
         Args:
             input_size (int): целевой размер стороны входного изображения для модели.
             device (str): устройство для вычислений (auto, cpu, cuda или cuda:N).
-            layer_name (str | None): имя блока (например, 'blocks.8' или 'blocks.11'),
-                на котором останавливается извлечение признаков; если none — все блоки.
+            layer_name (str | None): имя блока 'blocks.8',
+                на котором останавливается извлечение признаков; если none - все блоки.
         """
 
         self.input_size = input_size
