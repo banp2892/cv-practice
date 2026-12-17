@@ -96,7 +96,7 @@ class ClassicalExtractor(FeatureExtractor, ABC):
 class CnnExtractorBase(FeatureExtractor, ABC):
     """базовый класс для сверточных экстракторов признаков на pytorch."""
 
-    def __init__(self, device: str = "auto", size_image: tuple[int, int] = (224, 224)):
+    def __init__(self, device: str = "auto", size_image: tuple[int, int] = (224, 224), layer_name: str | None = None):
         """инициализирует устройство, целевой размер входа и модель экстрактора.
 
         Args:
@@ -110,8 +110,9 @@ class CnnExtractorBase(FeatureExtractor, ABC):
                 f"size_image должен быть кратен 32, получено {size_image}"
             )
         self._device = self._choosing_device(device)
+        self.layer_name = layer_name or self.default_layer
         self._size_image = size_image
-        self._model = self._build_model().to(self._device).eval()
+        self._model = self._build_model(self.layer_name).to(self._device).eval()
         self._descriptors_size = None
 
     @staticmethod
@@ -442,7 +443,7 @@ class EVA02Extractor(FeatureExtractor):
             .requires_grad_(False)
         )
 
-        # срез блоков до layer_name включительно
+        # определяем индекс целевого блока до layer_name включительно
         block_names = [f"blocks.{i}" for i in range(len(base.blocks))]
         if layer_name is None:
             end_idx = len(base.blocks)
@@ -455,9 +456,9 @@ class EVA02Extractor(FeatureExtractor):
                 f"слой '{layer_name}' не найден в eva02. доступные слои: {', '.join(block_names)}"
             )
 
-        # обрезаем блоки и сохраняем последовательность слоев для извлечения признаков
-        base.blocks = torch.nn.ModuleList(list(base.blocks)[:end_idx])
+        # сохраняем модель и ссылку на последний интересующий блок для перехвата токенов
         self._model = base
+        self._target_block = base.blocks[end_idx - 1]
 
         # собираем стандартный препроцессинг под конфиг модели
         data_config = timm.data.resolve_model_data_config(base)
@@ -476,16 +477,36 @@ class EVA02Extractor(FeatureExtractor):
         pil = Image.fromarray(rgb)
         tensor = self._transform(pil).unsqueeze(0).to(self._device)
 
-        # прогоняем через последовательность и отбрасываем cls-токен [1:] при наличии
-        with torch.inference_mode():
-            features = self._blocks_seq(tensor)
-            num_tokens = features.shape[1]
-            # если число токенов - 1 образует ровный квадрат (например, 1025 -> 1024 = 32^2), убираем cls-токен
-            if math.isqrt(num_tokens - 1) ** 2 == num_tokens - 1:
-                patch_tokens = features[0, 1:, :]
-            else:
-                patch_tokens = features[0]
-            descriptors = patch_tokens.cpu().numpy().astype(np.float32)
+        captured: list[torch.Tensor] = []
+
+        def _hook(_module, _inp, out):
+            # некоторые блоки timm могут вернуть кортеж, поэтому берём первый тензор при необходимости
+            captured.append(out[0] if isinstance(out, tuple) else out)
+
+        # прогоняем через модель, перехватывая выход целевого блока, и отбрасываем cls-токен [1:] при наличии
+        handle = self._target_block.register_forward_hook(_hook)
+        try:
+            with torch.inference_mode():
+                _ = self._model(tensor)
+        finally:
+            handle.remove()
+
+        if not captured:
+            raise RuntimeError("EVA02Extractor: не удалось перехватить выход целевого блока")
+
+        features = captured[0]
+        if features.ndim != 3:
+            raise RuntimeError(
+                f"EVA02Extractor: ожидался тензор токенов (B, N, D), получена форма {tuple(features.shape)}"
+            )
+
+        num_tokens = features.shape[1]
+        # если число токенов - 1 образует ровный квадрат (например, 1025 -> 1024 = 32^2), убираем cls-токен
+        if num_tokens > 1 and math.isqrt(num_tokens - 1) ** 2 == num_tokens - 1:
+            patch_tokens = features[0, 1:, :]
+        else:
+            patch_tokens = features[0]
+        descriptors = patch_tokens.cpu().numpy().astype(np.float32)
 
         # приводим каждый токен к единичной l2-норме;
         descriptors /= np.linalg.norm(descriptors, axis=1, keepdims=True) + 1e-7
