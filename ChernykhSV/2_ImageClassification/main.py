@@ -32,8 +32,18 @@ def default_model_path(args)-> str:
     Returns:
         str: имя модели. пример: "путь/models/sift_svm_k100"
     """
-    file_name = f"{args.extractor}_{args.classifier}_k{args.vocab_size}.joblib"
+    file_name = (
+        f"{args.extractor}{_layer_tag(args.layer)}_"
+        f"{args.classifier}_k{args.vocab_size}.joblib"
+    )
     return os.path.join(SCRIPT_DIR, "models", file_name)
+
+def _layer_tag(layer_name: str | None) -> str:
+    """добавляет суффикс к имени модели, если указан слой остановки для нейросетевого экстрактора"""
+    if not layer_name:
+        return ""
+    safe = layer_name.replace(".", "_")
+    return f"_{safe}"
 
 
 def cli_argument_parser() -> argparse.Namespace:
@@ -67,6 +77,13 @@ def cli_argument_parser() -> argparse.Namespace:
                         default=42)
     parser.add_argument("--model-path", dest="model_path", default=None,
                         help="Путь к модели. По умолчанию: models/<extractor>_<classifier>_k<K>.joblib")
+    parser.add_argument("--layer",
+                        default=None,
+                        help="Слой остановки для нейросетевых экстракторов "
+                            "(resnet50: layer1..layer4; mobilenet_v3: features.0..features.16; "
+                            "eva02: blocks.0..blocks.11 или 0..11). "
+                            "По умолчанию — слой по умолчанию конкретного экстрактора.",
+                        )
 
     # train / test
     parser.add_argument("--data-root", "-d", default="Dataset",
@@ -147,13 +164,13 @@ def run_train(args) -> None:
     )
 
     # создаем экстрактор признаков и выводим устройство выполнения, если оно задано
-    extractor = _create_extractor(args.extractor, args.device)
+    extractor = _create_extractor(args.extractor, args.device, args.layer)
     if hasattr(extractor, "_device"):
         logger.info("Экстрактор на устройстве: %s", extractor._device)
 
     # загружаем закэшированные дескрипторы или вычисляем их заново для trainval
     descriptor_list = load_or_extract_descriptors(
-        extractor, args.extractor, "trainval", paths
+        extractor, args.extractor, "trainval", paths, layer_name=args.layer
     )
 
     # инициализируем пайплайн bag-of-words и классификатор
@@ -233,9 +250,9 @@ def run_test(args) -> None:
     )
 
     # извлекаем дескрипторы, строим гистограммы и получаем предсказания классов
-    extractor = _create_extractor(bow.extractor_name, args.device)
+    extractor = _create_extractor(bow.extractor_name, args.device, args.layer)
     descriptor_list = load_or_extract_descriptors(
-        extractor, bow.extractor_name, "test", paths
+        extractor, bow.extractor_name, "test", paths, layer_name=args.layer
     )
 
     logger.info("Вычисление гистограмм...")
@@ -328,20 +345,21 @@ CACHE_DIR = os.path.join(SCRIPT_DIR, "cache")
 
 
 
-def default_cache_path(extractor_name: str, split: str, max_side: int = 800) -> str:
+def default_cache_path(extractor_name: str, split: str, max_side: int = 800, layer_name: str | None = None,) -> str:
     """формирует путь к файлу кэша дескрипторов для заданного экстрактора и выборки.
 
     Args:
         extractor_name (str): имя экстрактора признаков.
         split (str): название выборки (например, trainval или test).
         max_side (int): суффикс максимального размера стороны в имени файла кэша.
+        layer_name (str | None): имя слоя остановки для нейросетевых экстракторов (если задано, добавляется в имя файла).
 
     Returns:
         str: полный путь к joblib-файлу кэша.
     """
 
     # формируем стандартное имя файла кэша внутри каталога CACHE_DIR
-    return os.path.join(CACHE_DIR, f"{extractor_name}_{split}_m{max_side}.joblib")
+    return os.path.join(CACHE_DIR, f"{extractor_name}{_layer_tag(layer_name)}_{split}_m{max_side}.joblib",)
 
 
 def load_or_extract_descriptors(
@@ -349,6 +367,7 @@ def load_or_extract_descriptors(
     extractor_name: str,
     split: str,
     paths: list[str],
+    layer_name: str | None = None,
 ) -> list[np.ndarray]:
     """загружает дескрипторы из кэша или извлекает их заново и сохраняет на диск.
 
@@ -362,7 +381,7 @@ def load_or_extract_descriptors(
         list[np.ndarray]: список матриц дескрипторов для каждого изображения.
     """
 
-    cache_path = default_cache_path(extractor_name, split)
+    cache_path = default_cache_path(extractor_name, split, layer_name=layer_name)
 
     # проверяем наличие файла кэша и совпадение списка путей
     if os.path.isfile(cache_path):
@@ -442,7 +461,7 @@ def run_predict(args) -> None:
     logger.info("Изображение: %s (%dx%d)", args.image, image.shape[1], image.shape[0])
 
     # извлекаем ключевые точки и дескрипторы выбранным экстрактором
-    extractor = _create_extractor(bow.extractor_name, args.device)
+    extractor = _create_extractor(bow.extractor_name, args.device, args.layer)
     keypoints, descriptors = extractor.detect_and_compute(image)
     logger.info("Найдено дескрипторов: %d", len(descriptors))
 
@@ -483,25 +502,22 @@ def run_predict(args) -> None:
     logger.info("Сохранено: %s, %s", histogram_path, combined_path)
 
 
-def _create_extractor(name: str, device: str = "auto") -> FeatureExtractor:
-    """создает экстрактор признаков, передавая device только моделям на pytorch.
-
-    Args:
-        name (str): имя экстрактора признаков.
-        device (str): устройство для нейросетевых экстракторов (например, auto, cuda, cpu).
-
-    Returns:
-        FeatureExtractor: созданный экземпляр экстрактора признаков.
-    """
-
-    # приводим имя к нижнему регистру для согласованной проверки со списком моделей
+def _create_extractor(name: str, device: str = "auto", layer_name: str | None = None,) -> FeatureExtractor:
+    """создает экстрактор признаков, передавая device и layer_name моделям на pytorch."""
     normalized_name = name.lower()
-
-    # классические дескрипторы (sift, kaze) работают на cpu через opencv и не принимают device
     cnn_extractors = {"resnet50", "mobilenet_v3", "eva02"}
+
     if normalized_name in cnn_extractors:
-        logger.info("Создание %s на устройстве %s", normalized_name, device)
-        return FeatureExtractor.create(normalized_name, device=device)
+        kwargs = {"device": device}
+        if layer_name is not None:
+            kwargs["layer_name"] = layer_name
+        logger.info(
+            "Создание %s на устройстве %s (layer=%s)",
+            normalized_name,
+            device,
+            layer_name or "default",
+        )
+        return FeatureExtractor.create(normalized_name, **kwargs)
 
     return FeatureExtractor.create(normalized_name)
 

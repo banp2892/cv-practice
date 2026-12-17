@@ -2,6 +2,7 @@
 
 from abc import ABC, abstractmethod
 import logging
+import math
 
 import cv2
 import numpy as np
@@ -320,82 +321,117 @@ class KAZEExtractor(ClassicalExtractor):
 
 
 class ResNet50Extractor(CnnExtractorBase):
-    """экстрактор признаков на базе resnet-50 с весами imagenet.
+    """экстрактор признаков на базе resnet-50 с весами imagenet и выбором слоя остановки.
 
     принимает нормализованный батч изображений (B, 3, H, W) — по умолчанию
-    224x224 - и возвращает карту признаков (B, 2048, H//32, W//32), то есть
-    (B, 2048, 7, 7) при входе 224x224.
+    224x224 - и возвращает карту признаков с выбранного слоя (по умолчанию layer4).
     """
 
-    def _build_model(self):
-        """возвращает последовательность слоев resnet-50 до layer4 без avgpool и fc.
+    default_layer = "layer4"
+
+    def _build_model(self, layer_name: str):
+        """собирает sequential из слоев resnet-50 до layer_name включительно.
 
         на входе ожидает тензор (B, 3, H, W); на выходе выдает 4d-карту признаков
-        (B, 2048, fh, fw) с уменьшением пространственного разрешения в 32 раза.
+        (B, C, fh, fw) с выхода выбранного слоя.
+
+        доступные верхнеуровневые слои resnet-50:
+        conv1, bn1, relu, maxpool, layer1, layer2, layer3, layer4, avgpool, fc.
+
+        Args:
+            layer_name (str): имя верхнеуровневого слоя, на котором останавливается проход.
 
         Returns:
-            torch.nn.Module: усеченная модель resnet-50 для извлечения карт признаков.
+            torch.nn.Module: последовательность слоев resnet-50 до layer_name.
         """
         base = resnet50(weights=ResNet50_Weights.DEFAULT)
-        # отбрасываем avgpool и fc, чтобы сохранить карту признаков (B, 2048, fh, fw)
-        return torch.nn.Sequential(
-            base.conv1,
-            base.bn1,
-            base.relu,
-            base.maxpool,
-            base.layer1,
-            base.layer2,
-            base.layer3,
-            base.layer4,
-        )
+        names = [name for name, _ in base.named_children()]
+        if layer_name not in names:
+            raise ValueError(
+                f"слой '{layer_name}' не найден в resnet50. доступные слои: {', '.join(names)}"
+            )
+
+        # берем срез прямых модулей resnet-50 до layer_name включительно и собираем sequential
+        return torch.nn.Sequential(*list(base.children())[: names.index(layer_name) + 1])
 
 
 class MobileNetV3Extractor(CnnExtractorBase):
-    """экстрактор признаков на базе mobilenet_v3_large с весами imagenet.
+    """экстрактор признаков на базе mobilenet_v3_large с весами imagenet и выбором слоя остановки.
 
     принимает нормализованный батч изображений (B, 3, H, W) — по умолчанию
-    224x224 — и возвращает карту признаков (B, 960, H//32, W//32), то есть
-    (B, 960, 7, 7) при входе 224x224.
+    224x224 — и возвращает карту признаков с выбранного слоя (по умолчанию features.16,
+    то есть (B, 960, 7, 7) при входе 224x224).
     """
 
-    def _build_model(self):
-        """возвращает сверточный ствол features модели mobilenet_v3_large.
+    default_layer = "features.16"
+
+    def _build_model(self, layer_name: str):
+        """собирает sequential из слоев mobilenet_v3_large до layer_name включительно.
 
         на входе ожидает тензор (B, 3, H, W); на выходе выдает 4d-карту признаков
-        (B, 960, fh, fw) с уменьшением пространственного разрешения в 32 раза.
+        (B, C, fh, fw) с выхода выбранного слоя.
+
+        доступные слои в mobilenet_v3_large:
+        верхнеуровневые блоки features: features.0 .. features.16
+        на верхнем уровне модели есть avgpool и classifier.
+
+        Args:
+            layer_name (str): имя слоя, на котором останавливается извлечение признаков
+                (например, 'features.16', 'features.12' или 'features.6').
 
         Returns:
-            torch.nn.Module: модуль base.features без классификационной головы.
+            torch.nn.Module: последовательность слоев mobilenet_v3_large до layer_name.
         """
         base = mobilenet_v3_large(weights=MobileNet_V3_Large_Weights.DEFAULT)
-        # берем только блок features для получения карты признаков (B, 960, fh, fw)
-        return base.features
+        # собираем плоский список (имя_в_модели, модуль) в порядке прямого прохода
+        named_layers = [
+            (f"features.{i}", block) for i, block in enumerate(base.features)
+        ] + [
+            ("avgpool", base.avgpool),
+            ("classifier", base.classifier),
+        ]
+        names = [name for name, _ in named_layers]
+        if layer_name not in names:
+            raise ValueError(
+                f"слой '{layer_name}' не найден в mobilenet_v3_large. "
+                f"доступные слои: {', '.join(names)}"
+            )
+
+        # берем срез модулей до layer_name включительно и собираем sequential
+        modules_up_to_layer = [mod for _, mod in named_layers[: names.index(layer_name) + 1]]
+        return torch.nn.Sequential(*modules_up_to_layer)
 
 
 
 class EVA02Extractor(FeatureExtractor):
-    """экстрактор патч-токенов на базе модели eva-02 base из библиотеки timm.
-
-    принимает изображение в формате bgr (h, w, 3), приводит к целевому размеру
-    (по умолчанию 448x448), прогоняет через vision transformer и возвращает
-    матрицу патч-токенов (grid*grid, 768) вместе с синтетическими keypoints.
-    """
+    """экстрактор патч-токенов на базе модели eva-02 base из библиотеки timm с выбором слоя."""
 
     name = "eva02"
 
-    def __init__(self, input_size: int = 448, device: str = "auto"):
-        """инициализирует модель eva-02 и препроцессинг для извлечения признаков.
+    def __init__(
+        self,
+        input_size: int = 448,
+        device: str = "auto",
+        layer_name: str | None = None,
+    ):
+        """инициализирует модель eva-02, препроцессинг и последовательность слоев до layer_name.
+
+        доступные слои: blocks.0 .. blocks.11 (или просто индекс '0' .. '11');
+        если layer_name=None - берутся все блоки blocks.0 .. blocks.11.
 
         Args:
             input_size (int): целевой размер стороны входного изображения для модели.
             device (str): устройство для вычислений (auto, cpu, cuda или cuda:N).
+            layer_name (str | None): имя блока (например, 'blocks.8' или 'blocks.11'),
+                на котором останавливается извлечение признаков; если none — все блоки.
         """
 
         self.input_size = input_size
+        self.layer_name = layer_name
         self._device = CnnExtractorBase._choosing_device(device)
 
         # загружаем предобученную модель без головы классификации (num_classes=0)
-        self._model = (
+        base = (
             timm.create_model(
                 "eva02_base_patch14_448.mim_in22k_ft_in22k_in1k",
                 pretrained=True,
@@ -406,43 +442,56 @@ class EVA02Extractor(FeatureExtractor):
             .requires_grad_(False)
         )
 
-        # собираем стандартный препроцессинг (resize, to_tensor, нормализация) под конфиг модели
-        data_config = timm.data.resolve_model_data_config(self._model)
+        # срез блоков до layer_name включительно
+        block_names = [f"blocks.{i}" for i in range(len(base.blocks))]
+        if layer_name is None:
+            end_idx = len(base.blocks)
+        elif layer_name in block_names:
+            end_idx = block_names.index(layer_name) + 1
+        elif layer_name.isdigit() and 0 <= int(layer_name) < len(base.blocks):
+            end_idx = int(layer_name) + 1
+        else:
+            raise ValueError(
+                f"слой '{layer_name}' не найден в eva02. доступные слои: {', '.join(block_names)}"
+            )
+
+        # обрезаем блоки и сохраняем последовательность слоев для извлечения признаков
+        base.blocks = torch.nn.ModuleList(list(base.blocks)[:end_idx])
+        self._model = base
+
+        # собираем стандартный препроцессинг под конфиг модели
+        data_config = timm.data.resolve_model_data_config(base)
         self._transform = timm.data.create_transform(
             **data_config, is_training=False
         )
 
     def detect_and_compute(self, img: np.ndarray) -> tuple[list, np.ndarray]:
-        """извлекает l2-нормированные патч-токены eva-02 и соответствующие keypoints.
-
-        Args:
-            img (np.ndarray): входное изображение в формате bgr.
-
-        Raises:
-            ValueError: если входное изображение равно none.
-
-        Returns:
-            tuple[list, np.ndarray]: список синтетических ключевых точек и массив дескрипторов патчей.
-        """
+        """извлекает l2-нормированные патч-токены eva-02 и соответствующие keypoints."""
 
         if img is None:
             raise ValueError("EVA02Extractor: получено None")
 
-        # opencv читает в bgr, а timm/pil ждут rgb; unsqueeze(0) добавляет ось батча -> (1, 3, H, W)
+        # переводим bgr -> rgb -> pil и добавляем ось батча -> (1, 3, H, W)
         rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
         pil = Image.fromarray(rgb)
         tensor = self._transform(pil).unsqueeze(0).to(self._device)
 
-        # forward_features возвращает (1, 1 + grid*grid, 768): убираем cls-токен [1:] и ось батча [0]
+        # прогоняем через последовательность и отбрасываем cls-токен [1:] при наличии
         with torch.inference_mode():
-            features = self._model.forward_features(tensor)
-            descriptors = features[:, 1:, :][0].cpu().numpy().astype(np.float32)
+            features = self._blocks_seq(tensor)
+            num_tokens = features.shape[1]
+            # если число токенов - 1 образует ровный квадрат (например, 1025 -> 1024 = 32^2), убираем cls-токен
+            if math.isqrt(num_tokens - 1) ** 2 == num_tokens - 1:
+                patch_tokens = features[0, 1:, :]
+            else:
+                patch_tokens = features[0]
+            descriptors = patch_tokens.cpu().numpy().astype(np.float32)
 
-        # приводим каждый токен длины 768 к единичной l2-норме; 1e-7 защищает от деления на ноль
+        # приводим каждый токен к единичной l2-норме;
         descriptors /= np.linalg.norm(descriptors, axis=1, keepdims=True) + 1e-7
 
-        # число патчей по одной стороне при размере патча 14x14; проецируем центры на исходный кадр (h, w)
-        grid = self.input_size // 14
+        # строим сетку центров патчей по числу полученных токенов в координатах исходного кадра
+        grid = math.isqrt(descriptors.shape[0])
         h, w = img.shape[:2]
         cw, ch = w / grid, h / grid
         keypoints = [
