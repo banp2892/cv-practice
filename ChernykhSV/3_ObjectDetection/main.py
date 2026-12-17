@@ -19,7 +19,7 @@ def cli_parse_argument():
     parser.add_argument(
         "--model",
         type=str,
-        choices=["yolo", "model2", "model3"], # @todo дописать имена моделей
+        choices=["yolo", "rtdetr", "model3"], # @todo дописать имена моделей
         default="yolo",
         help="Выбор модели детектирования",
     )
