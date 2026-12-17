@@ -288,54 +288,66 @@ EVA-02 состоит из блоков: на входе `(B, 3, 448, 448)`
 
 ## Результаты.
 
-| Number | Extractor | Classifier | K | Accuracy |
-| ---------- | ------------- | -------------- | ----- | ------------ |
-| 1          | eva02         | rf             | 200   | 0.9146   |
-| 2          | eva02         | logreg         | 300   | 0.8951   |
-| 3          | eva02         | svm            | 300   | 0.8819   |
-| 4          | mobilenet_v3  | logreg         | 2000  | 0.6780   |
-| 5          | mobilenet_v3  | rf             | 1000  | 0.6572   |
-| 6          | resnet50      | logreg         | 2000  | 0.6138   |
-| 7          | mobilenet_v3  | svm            | 500   | 0.5969   |
-| 8          | sift          | svm            | 900   | 0.5901   |
-| 9          | resnet50      | rf             | 1000  | 0.5799   |
-| 10         | resnet50      | svm            | 2000  | 0.5276   |
-
-| Класс                                  | Accuracy | Кол-во фото | Верно (оценка) |
-| ------------------------------------------ | ------------ | --------------- | ------------------ |
-| `09_NizhnyNovgorodCathedralMosque`         | 1.000    | 44              | 44                 |
-| `28_StPeterSaviorOnSpilledBlood`           | 1.000    | 23              | 23                 |
-| `20_StPeterRussianMuseum`                  | 1.000    | 22              | 22                 |
-| `23_Nizhpolograf`                          | 1.000    | 17              | 17                 |
-| `07_StateBank`                             | 0.981    | 161             | 158                |
-| `18_MoscowCathedralOfChristTheSavior`      | 0.980    | 50              | 49                 |
-| `19_StPeterStIsaacsCathedral`              | 0.978    | 45              | 44                 |
-| `08_PalaceOfLabor`                         | 0.971    | 102             | 99                 |
-| `10_AlexanderNevskyCathedral`              | 0.965    | 143             | 138                |
-| `11_SpasskyOldFairCathedral`               | 0.965    | 57              | 55                 |
-| `14_MoscowKremlin`                         | 0.965    | 57              | 55                 |
-| `21_StPeterKazanCathedral`                 | 0.956    | 45              | 43                 |
-| `03_RukavishnikovEstate`                   | 0.950    | 140             | 133                |
-| `22_SirotkinHouse`                         | 0.947    | 19              | 18                 |
-| `05_PecherskyAscensionMonastery`           | 0.946    | 112             | 106                |
-| `02_ChkalovStaircase`                      | 0.945    | 163             | 154                |
-| `00_Other`                                 | 0.938    | 32              | 30                 |
-| `01_NizhnyNovgorodKremlin`                 | 0.937    | 270             | 253                |
-| `27_StPeterSingerHouse`                    | 0.926    | 27              | 25                 |
-| `04_ArkhangelskCathedral`                  | 0.919    | 99              | 91                 |
-| `13_StPetersburgHermitage`                 | 0.904    | 52              | 47                 |
-| `17_MoscowStBasilsCathedral`               | 0.891    | 46              | 41                 |
-| `12_NizhnyNovgorodFair`                    | 0.870    | 193             | 168                |
-| `26_StPeterSmolnyCathedral`                | 0.857    | 14              | 12                 |
-| `06_ChurchOfTheNativity`                   | 0.849    | 179             | 152                |
-| `24_MoscowPashkovHouse`                    | 0.826    | 23              | 19                 |
-| `15_NNStateAcademicDramaTheaterGorky`      | 0.767    | 103             | 79                 |
-| `16_ChurchOfTheNativityWithTheRoyalChapel` | 0.568    | 88              | 50                 |
 
 
-Лучшая связка в целом: eva02 + rf (K = 200) 0.9146.
-Лучшая связка среди CNN: mobilenet_v3 + logreg (K = 2000) - 0.6780.
-Лучшая связка среди классических методов: sift + svm (K = 900) - 0.5901.
+| Экстрактор  | Классификатор | Лучший слой   | K      | Accuracy |
+| ----------- | ------------- | ------------- | ------ | -------- |
+| EVA-02      | `rf`          | `blocks.8`    | `300`  | 0.9460   |
+| EVA-02      | `logreg`      | `blocks.8`    | `300`  | 0.9193   |
+| EVA-02      | `svm`         | `blocks.11`   | `300`  | 0.8772   |
+| ResNet-50   | `rf`          | `layer3`      | `2000` | 0.7145   |
+| MobileNetV3 | `logreg`      | `features.16` | `2000` | 0.6703   |
+| ResNet-50   | `logreg`      | `layer3`      | `1500` | 0.6686   |
+| SIFT        | `logreg`      | —             | `2000` | 0.6585   |
+| MobileNetV3 | `rf`          | `features.12` | `1500` | 0.6478   |
+| MobileNetV3 | `svm`         | `features.16` | `1500` | 0.6015   |
+| ResNet-50   | `svm`         | `layer3`      | `1500` | 0.5909   |
+| SIFT        | `svm`         | —             | `1000` | 0.5858   |
+| SIFT        | `rf`          | —             | `2000` | 0.5246   |
+
+Нейросетевые экстракторы:
+- EVA-02 + `rf` (слой `blocks.8`, `K=300`) - Accuracy 0.9460
+- ResNet-50 + `rf` (слой `layer3`, `K=2000`) - Accuracy 0.7145
+- MobileNetV3 + `logreg` (слой `features.16`, `K=2000`) - Accuracy 0.6703
+Классические экстракторы:
+- SIFT + `logreg` (`K=2000`) — Accuracy 0.6585
+
+
+Точность по классам (`eva02` / `blocks.8` / `rf` / `K=300`)
+
+| Класс                                      | Accuracy | Изображений |
+| ------------------------------------------ | -------- | ----------- |
+| `10_AlexanderNevskyCathedral`              | 1.000    | 143         |
+| `08_PalaceOfLabor`                         | 1.000    | 102         |
+| `19_StPeterStIsaacsCathedral`              | 1.000    | 45          |
+| `09_NizhnyNovgorodCathedralMosque`         | 1.000    | 44          |
+| `25_MoscowMSUHighRise`                     | 1.000    | 28          |
+| `27_StPeterSingerHouse`                    | 1.000    | 27          |
+| `24_MoscowPashkovHouse`                    | 1.000    | 23          |
+| `20_StPeterRussianMuseum`                  | 1.000    | 22          |
+| `07_StateBank`                             | 0.981    | 161         |
+| `18_MoscowCathedralOfChristTheSavior`      | 0.980    | 50          |
+| `21_StPeterKazanCathedral`                 | 0.978    | 45          |
+| `03_RukavishnikovEstate`                   | 0.971    | 140         |
+| `02_ChkalovStaircase`                      | 0.969    | 163         |
+| `14_MoscowKremlin`                         | 0.965    | 57          |
+| `06_ChurchOfTheNativity`                   | 0.961    | 179         |
+| `28_StPeterSaviorOnSpilledBlood`           | 0.957    | 23          |
+| `05_PecherskyAscensionMonastery`           | 0.955    | 112         |
+| `12_NizhnyNovgorodFair`                    | 0.953    | 193         |
+| `22_SirotkinHouse`                         | 0.947    | 19          |
+| `17_MoscowStBasilsCathedral`               | 0.935    | 46          |
+| `01_NizhnyNovgorodKremlin`                 | 0.933    | 270         |
+| `26_StPeterSmolnyCathedral`                | 0.929    | 14          |
+| `04_ArkhangelskCathedral`                  | 0.919    | 99          |
+| `11_SpasskyOldFairCathedral`               | 0.912    | 57          |
+| `00_Other`                                 | 0.906    | 32          |
+| `13_StPetersburgHermitage`                 | 0.904    | 52          |
+| `16_ChurchOfTheNativityWithTheRoyalChapel` | 0.898    | 88          |
+| `23_Nizhpolograf`                          | 0.882    | 17          |
+| `15_NNStateAcademicDramaTheaterGorky`      | 0.670    | 103         |
+
+
 
 
 ## Инструкция запуска
@@ -375,11 +387,12 @@ python main.py -h
 SIFT, SVM, K=1000
 python main.py -m train --data-root Dataset --extractor sift --classifier svm --vocab-size 1000
 
-ResNet50, SVM, K=1000
-python main.py -m train --data-root Dataset --extractor resnet50 --classifier svm --vocab-size 1000 
+ResNet50, layer2,  rf, K=1000
+python main.py -m train --data-root Dataset --extractor resnet50 --layer layer2 --classifier rf --vocab-size 1000
 
-Eva02, RF, K=200
-python main.py -m train --data-root Dataset --extractor eva02 --classifier rf --vocab-size 200
+
+Eva02, blocks.8, RF, K=300
+python main.py -m train --data-root Dataset --extractor eva02 --layer blocks.8 --classifier rf --vocab-size 300
 
 ```
 
@@ -388,11 +401,11 @@ python main.py -m train --data-root Dataset --extractor eva02 --classifier rf --
 SIFT, SVM, K=1000
 python main.py -m test --data-root Dataset --model-path models/sift_svm_k1000.joblib
 
-ResNet50, SVM, K=1000
-python main.py -m test --data-root Dataset --model-path models/resnet50_svm_k1000.joblib
+ResNet50, layer2,  rf, K=1000
+python main.py -m test --data-root Dataset --model-path models/resnet50_layer2_rf_k1000.joblib --layer layer2
 
-Eva02, RF, K=200
-python main.py -m test --data-root Dataset --model-path models/eva02_rf_k200.joblib
+Eva02, blocks.8, RF, K=300
+python main.py -m test --data-root Dataset --model-path models/eva02_blocks_8_rf_k300.joblib --layer blocks.8
 
 ```
 
@@ -400,7 +413,8 @@ python main.py -m test --data-root Dataset --model-path models/eva02_rf_k200.job
 
 ``` PowerShell
 
-Eva02, RF, K=200
-python main.py --mode predict `--model-path "model_and_photo\eva02_rf_k200.joblib" ` --image "model_and_photo\name.jpg"
+Eva02, RF, K=300, layer=blocks_8
+python main.py --mode predict --model-path "model_and_photo\eva02_blocks_8_rf_k300.joblib" --layer blocks.8 --image "model_and_photo\name.jpg"
 
 ```
+
