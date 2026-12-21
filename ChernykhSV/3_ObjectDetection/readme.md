@@ -195,39 +195,132 @@
 ```
 
 
+
+## Собираемые метрики.
+рассказать про TCP и тд.
+
 ## Запуск.
 
-Скачивание используемых моделей:
-
-Скачивание Yolo:
+### Установка зависимостей в виртуальное окружение.
 ``` bash
-# 1. Ставим CLI и инструменты для ONNX (один раз)
+# Перейти в папку проекта
+cd "путь_к_проекту"
+
+# Создать виртуальное окружение
+python -m venv .venv
+
+# Активировать
+.\.venv\Scripts\activate
+
+# Установить зависимости
+pip install -r requirements.txt
+```
+
+### Скачивание используемых моделей:
+
+#### Скачивание Yolo:
+``` bash
+# Ставим CLI и инструменты для ONNX (один раз)
 pip install ultralytics onnx onnxslim
 
-# 2. Скачиваем yolo26n.pt и сразу экспортируем в ONNX с выходом (1, 300, 6)
+# Скачиваем yolo26n.pt и сразу экспортируем в ONNX с выходом (1, 300, 6)
 yolo export model=yolo26n.pt format=onnx imgsz=640 nms=False max_det=300
 
-# 3. Переносим готовый .onnx в папку models и удаляем лишний .pt
+# Переносим готовый .onnx в папку models и удаляем лишний .pt
 mkdir models -Force
 Move-Item yolo26n.onnx models\yolo26n.onnx -Force
 Remove-Item yolo26n.pt
 ```
 
-Запуск на одном изображении:
-``` bash
-python main.py --mode test --model yolo --input car_detection_dataset\imgs_MOV03478\000000.jpg --output output --confidence-threshold 0.35
-```
-
-Скачивание RT-DETR:
+#### Скачивание RT-DETR:
 ``` bash
 pip install ultralytics onnx onnxslim
 
-# Экспорт RT-DETR-Large в ONNX
+# Экспорт RT-DETR-Large в ONNX с выходом (1, 300, 6), 300 - уже зашито в архитектуру трансформера
 yolo export model=rtdetr-l.pt format=onnx imgsz=640
 
-# Перенос в models\
+# Переносим готовый .onnx в папку models и удаляем лишний .pt
 Move-Item rtdetr-l.onnx models\rtdetr-l.onnx -Force
 Remove-Item rtdetr-l.pt
 ```
 
+#### Скачивание модели x:
+``` bash
 
+```
+
+### Запуск.
+#### TEST. Запуск на одном изображении
+``` bash
+# YOLO26n без сохранения (только вывод боксов в консоль)
+python main.py --mode test --model yolo --input car_detection_dataset\imgs_MOV03478\000000.jpg --confidence-threshold 0.5
+
+# YOLO26n сохранить в конкретный файл
+python main.py --mode test --model yolo --input car_detection_dataset\imgs_MOV03478\000000.jpg --output output\yolo_img.jpg --confidence-threshold 0.5
+
+# YOLO26n сохранить в папку (появится output\yolo_frames\frame_000000.jpg)
+python main.py --mode test --model yolo --input car_detection_dataset\imgs_MOV03478\000000.jpg --output output\yolo_frames --confidence-threshold 0.5
+
+# RT-DETR-L сохранить в конкретный файл
+python main.py --mode test --model rtdetr --input car_detection_dataset\imgs_MOV03478\000000.jpg --output output\rtdetr_img.jpg --confidence-threshold 0.5
+```
+
+#### TEST. Папка с кадрами.
+``` bash
+# YOLO26n - папка -> папка кадров
+python main.py --mode test --model yolo --input car_detection_dataset\imgs_MOV03478 --output output\yolo_seq --confidence-threshold 0.5
+
+# YOLO26n - папка -> видео .mp4
+python main.py --mode test --model yolo --input car_detection_dataset\imgs_MOV03478 --output output\yolo_from_dir.mp4 --confidence-threshold 0.5
+
+# RT-DETR-L - папка -> видео .mp4
+python main.py --mode test --model rtdetr --input car_detection_dataset\imgs_MOV03478 --output output\rtdetr_from_dir.mp4 --confidence-threshold 0.5
+
+# RT-DETR-L - папка -> папка кадров
+python main.py --mode test --model rtdetr --input car_detection_dataset\imgs_MOV03478 --output output\rtdetr_seq --confidence-threshold 0.5
+```
+
+#### TEST. Видео.
+``` bash
+# YOLO26n - видео -> видео
+python main.py --mode test --model yolo --input output_video.mp4 --output output\yolo_video.mp4 --confidence-threshold 0.5
+
+# YOLO26n - видео -> папка кадров
+python main.py --mode test --model yolo --input output_video.mp4 --output output\yolo_video_frames --confidence-threshold 0.5
+
+# RT-DETR-L - видео -> видео
+python main.py --mode test --model rtdetr --input output_video.mp4 --output output\rtdetr_video.mp4 --confidence-threshold 0.5
+```
+
+#### VALIDATION. Папка с кадрами.
+``` bash
+# YOLO26n - только метрики
+python main.py --mode validation --model yolo --input car_detection_dataset\imgs_MOV03478 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --confidence-threshold 0.5 --iou-threshold 0.5
+
+# YOLO26n - метрики + сохранение видео
+python main.py --mode validation --model yolo --input car_detection_dataset\imgs_MOV03478 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --output output\val_yolo.mp4 --confidence-threshold 0.5 --iou-threshold 0.5
+
+# YOLO26n - метрики + сохранение кадров в папку
+python main.py --mode validation --model yolo --input car_detection_dataset\imgs_MOV03478 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --output output\val_yolo_seq --confidence-threshold 0.5 --iou-threshold 0.5
+
+# RT-DETR-L - только метрики
+python main.py --mode validation --model rtdetr --input car_detection_dataset\imgs_MOV03478 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --confidence-threshold 0.5 --iou-threshold 0.5
+
+# RT-DETR-L - метрики + сохранение видео
+python main.py --mode validation --model rtdetr --input car_detection_dataset\imgs_MOV03478 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --output output\val_rtdetr.mp4 --confidence-threshold 0.5 --iou-threshold 0.5
+```
+
+#### VALIDATION. Видео.
+``` bash
+# YOLO26n - видео + разметка (без сохранения)
+python main.py --mode validation --model yolo --input output_video.mp4 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --confidence-threshold 0.5 --iou-threshold 0.5
+
+# YOLO26n - видео + разметка + сохранение видео
+python main.py --mode validation --model yolo --input output_video.mp4 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --output output\val_yolo_vid.mp4 --confidence-threshold 0.5 --iou-threshold 0.5
+
+# RT-DETR-L - видео + разметка (без сохранения)
+python main.py --mode validation --model rtdetr --input output_video.mp4 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --confidence-threshold 0.5 --iou-threshold 0.5
+
+# RT-DETR-L - видео + разметка + сохранение видео
+python main.py --mode validation --model rtdetr --input output_video.mp4 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --output output\val_rtdetr_vid.mp4 --confidence-threshold 0.5 --iou-threshold 0.5
+```
