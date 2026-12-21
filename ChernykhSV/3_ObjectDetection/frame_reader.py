@@ -41,10 +41,10 @@ class VideoReader(FrameReader):
         if not self.cap.isOpened():
             raise ValueError(f"Не удалось открыть видеофайл {video_path}")
 
-    def read_frame(self) -> np.ndarray:
+    def read_frame(self) -> np.ndarray | None:
         ret, frame = self.cap.read()
         if not ret:
-            raise ValueError(f"Не удалось прочитать кадр из видеофайла {self.video_path}")
+            return None
         return frame
 
     def release(self):
@@ -61,18 +61,10 @@ class ImageSequenceReader(FrameReader):
                 self.image_files.append(full_path)
         self.index = 0
 
-    def read_frame(self) -> np.ndarray:
-        """Читаем очередное изображение из видеопотока
-
-        Raises:
-            ValueError: если все изображения в папке были прочитаны или не удалось прочитать изображение из файла
-            ValueError: если изображение не удалось прочитать из файла
-
-        Returns:
-            np.ndarray: изображение в формате numpy.ndarray
-        """
+    def read_frame(self) -> np.ndarray | None:
+        """Читает очередное изображение из папки или возвращает None, если кадры закончились."""
         if self.index >= len(self.image_files):
-            raise ValueError(f"Все изображения в папке {self.folder_path} были прочитаны")
+            return None
         image_path = self.image_files[self.index]
         image = cv2.imread(image_path)
         if image is None:

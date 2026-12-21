@@ -50,11 +50,7 @@ def video_inference_pipeline(
             if max_frames is not None and processed >= max_frames:
                 break
 
-            try:
-                frame = reader.read_frame()
-            except ValueError:
-                break
-
+            frame = reader.read_frame()
             if frame is None:
                 break
 

@@ -1,13 +1,18 @@
-from collections import defaultdict
-
-
 def load_ground_truth(path: str, target_class: str = "CAR") -> dict:
     """Читает файл разметки mov03478_bboxes.txt.
 
     Формат строки: <frame_id> <class> <x1> <y1> <x2> <y2>
-    Возвращает словарь: {frame_id: [(x1, y1, x2, y2), ...]}
+    Возвращает словарь, где:
+      - индкес: номер кадра frame_id;
+      - значение: список кортежей с координатами углов (x1, y1, x2, y2) всех рамок класса target_class на этом кадре.
+
+    Пример возвращаемого значения:
+      {
+          0: [(339.0, 82.0, 446.0, 169.0), (96.0, 208.0, 235.0, 305.0)],
+          1: [(334.0, 85.0, 438.0, 176.0)],
+      }
     """
-    ground_truth = defaultdict(list)
+    ground_truth = {}
     target = target_class.upper()
 
     with open(path, "r", encoding="utf-8") as fp:
@@ -21,10 +26,12 @@ def load_ground_truth(path: str, target_class: str = "CAR") -> dict:
             if class_name != target:
                 continue
 
-            x1, y1, x2, y2 = map(float, parts[2:6])
+            x1, y1, x2, y2 = float(parts[2]), float(parts[3]), float(parts[4]), float(parts[5])
+            if frame_id not in ground_truth:
+                ground_truth[frame_id] = []
             ground_truth[frame_id].append((x1, y1, x2, y2))
 
-    return dict(ground_truth)
+    return ground_truth
 
 
 def iou(box_a: tuple, box_b: tuple) -> float:

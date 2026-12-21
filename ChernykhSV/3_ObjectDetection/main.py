@@ -49,48 +49,30 @@ def create_reader(input_path: str):
     raise ValueError(f"Неподдерживаемый источник: {input_path}")
 
 
-def main():
-    args = cli_parse_argument()
+def run_test(model, reader, writer, args) -> int:
+    if isinstance(reader, ImageReader):
+        frame = reader.read_frame()
+        detections = image_inference_pipeline(model, frame, writer=writer)
+        print(f"Найдено объектов: {len(detections)}")
+        for det in detections:
+            print(det)
+        processed = 1
+    else:
+        results = video_inference_pipeline(
+            model,
+            reader,
+            writer=writer,
+            max_frames=args.max_frames,
+        )
+        processed = len(results)
 
-    model = create_model(
-        model_name=args.model,
-        conf_threshold=args.confidence_threshold,
-        nms_threshold=args.nms_threshold,
-    )
-    reader = create_reader(args.input)
-    writer = FrameWriter.create(args.output) if args.output else None
+    return processed
 
-    start_time = time.perf_counter()
 
-    if args.mode == "test":
-        if isinstance(reader, ImageReader):
-            frame = reader.read_frame()
-            detections = image_inference_pipeline(model, frame, writer=writer)
-            print(f"Найдено объектов: {len(detections)}")
-            for det in detections:
-                print(det)
-            processed = 1
-        else:
-            results = video_inference_pipeline(
-                model,
-                reader,
-                writer=writer,
-                max_frames=args.max_frames,
-            )
-            processed = len(results)
-
-        elapsed = time.perf_counter() - start_time
-        fps = processed / elapsed if elapsed > 0 else 0.0
-        print(f"\nОбработано кадров: {processed}, время: {elapsed:.2f} с, FPS: {fps:.2f}")
-        return 0
-
-    # --- Режим validation ---
+def run_validation(model, reader, writer, args) -> tuple[int, dict]:
     if not args.path_to_markers:
         raise ValueError("Для режима validation укажи --path-to-markers")
     ground_truth = load_ground_truth(args.path_to_markers, target_class="CAR")
-
-    if writer is not None:
-        writer.open()
 
     total_tp = total_fp = total_fn = 0
     processed = 0
@@ -100,11 +82,7 @@ def main():
             if args.max_frames is not None and processed >= args.max_frames:
                 break
 
-            try:
-                frame = reader.read_frame()
-            except ValueError:
-                break
-
+            frame = reader.read_frame()
             if frame is None:
                 break
 
@@ -119,7 +97,7 @@ def main():
                 print(f"[frame {processed}] GT={len(gt_boxes)} det={len(detections)} TP={tp} FP={fp} FN={fn}")
 
             if writer is not None:
-                writer.write(frame,processed)
+                writer.write(draw_rectangles(frame, detections), processed)
 
             processed += 1
     finally:
@@ -128,19 +106,44 @@ def main():
         if writer is not None:
             writer.release()
 
-    elapsed = time.perf_counter() - start_time
-    fps = processed / elapsed if elapsed > 0 else 0.0
-    print(f"\nОбработано кадров: {processed}, время: {elapsed:.2f} с, FPS: {fps:.2f}")
-
     metrics = calculate_metrics(total_tp, total_fp, total_fn)
-    print(
-        f"Итоговые метрики ({args.model}, conf={args.confidence_threshold}, iou={args.iou_threshold}):\n"
-        f"  TP={metrics['tp']}, FP={metrics['fp']}, FN={metrics['fn']}\n"
-        f"  TPR = {metrics['tpr']:.4f} ({metrics['tpr'] * 100:.2f}%)\n"
-        f"  FDR = {metrics['fdr']:.4f} ({metrics['fdr'] * 100:.2f}%)"
-    )
+    return processed, metrics
 
-    return 0
+
+def main():
+    args = cli_parse_argument()
+
+    model = create_model(
+        model_name=args.model,
+        conf_threshold=args.confidence_threshold,
+        nms_threshold=args.nms_threshold,
+    )
+    reader = create_reader(args.input)
+    writer = FrameWriter.create(args.output) if args.output else None
+
+    start_time = time.perf_counter()
+
+    if args.mode == "test":
+        processed = run_test(model, reader, writer, args)
+        elapsed = time.perf_counter() - start_time
+        fps = processed / elapsed if elapsed > 0 else 0.0
+        print(f"\nОбработано кадров: {processed}, время: {elapsed:.2f} с, FPS: {fps:.2f}")
+        return 0
+
+    elif args.mode == "validation":
+        processed, metrics = run_validation(model, reader, writer, args)
+        elapsed = time.perf_counter() - start_time
+        fps = processed / elapsed if elapsed > 0 else 0.0
+        print(f"\nОбработано кадров: {processed}, время: {elapsed:.2f} с, FPS: {fps:.2f}")
+        print(
+            f"Итоговые метрики ({args.model}, conf={args.confidence_threshold}, iou={args.iou_threshold}):\n"
+            f"  TP={metrics['tp']}, FP={metrics['fp']}, FN={metrics['fn']}\n"
+            f"  TPR = {metrics['tpr']:.4f} ({metrics['tpr'] * 100:.2f}%)\n"
+            f"  FDR = {metrics['fdr']:.4f} ({metrics['fdr'] * 100:.2f}%)"
+        )
+        return 0
+
+    raise ValueError(f"Неизвестный режим: {args.mode}")
 
 
 if __name__ == "__main__":
