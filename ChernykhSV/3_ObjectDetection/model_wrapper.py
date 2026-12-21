@@ -2,9 +2,7 @@
 from abc import ABC, abstractmethod
 import cv2
 import numpy as np
-import time
 import os
-import urllib.request # для скачивания модели из интернета
 
 
 class ModelWrapper(ABC):
@@ -175,7 +173,7 @@ class RtDetr(ModelWrapper):
     def inference(self) -> np.ndarray:
         output = self.net.forward()
         if output.ndim != 3 or output.shape[0] != 1 or output.shape[2] != 6:
-            raise ValueError(f"Ожидался выход (1, N, 6), получен {output.shape}")
+            raise ValueError(f"Ожидался выход (1, 300, 6), получен {output.shape}")
         return output
 
     def process_output(self, output: np.ndarray, frame_shape: tuple) -> list:

@@ -26,7 +26,6 @@ def image_inference_pipeline(model, frame, writer=None, frame_index: int = 0):
     detections = model.detect(frame)
 
     if writer is not None:
-        #writer.open()
         writer.write(draw_rectangles(frame, detections), frame_index)
         writer.release()
 
@@ -43,9 +42,6 @@ def video_inference_pipeline(
     """Обработка видео или последовательности кадров: последовательный инференс."""
     results = {} # словарь для хранения результатов детекции по кадрам
     processed = 0 # счетчик обработанных кадров
-
-    #if writer is not None:
-        #writer.open()
 
     try:
         while True:

@@ -55,7 +55,7 @@ class ImageSequenceReader(FrameReader):
     def __init__(self, folder_path: str) -> None:
         self.folder_path = folder_path
         self.image_files = []
-        for f in os.listdir(folder_path):
+        for f in sorted(os.listdir(folder_path)):
             if f.lower().endswith(IMAGE_EXTENSIONS):
                 full_path = os.path.join(folder_path, f)
                 self.image_files.append(full_path)
