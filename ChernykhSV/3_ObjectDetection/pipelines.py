@@ -38,11 +38,11 @@ def video_inference_pipeline(
     reader,
     writer=None,
     max_frames=None,
-    progress_every: int = 50,
+    progress_every: int = 50, # каждые N кадров выводить прогресс
 ):
     """Обработка видео или последовательности кадров: последовательный инференс."""
-    results = {}
-    processed = 0
+    results = {} # словарь для хранения результатов детекции по кадрам
+    processed = 0 # счетчик обработанных кадров
 
     #if writer is not None:
         #writer.open()
@@ -67,9 +67,9 @@ def video_inference_pipeline(
 
             processed += 1
     finally:
-        if hasattr(reader, "release"):
+        if hasattr(reader, "release"): # если объект reader имеет метод release, то вызываем его
             reader.release()
-        if writer is not None:
+        if writer is not None: # тоже самое для объекта writer`а
             writer.release()
 
     return results
@@ -84,7 +84,20 @@ def validation_pipeline(
     max_frames=None,
     progress_every: int = 100,
 ) -> tuple[int, dict]:
-    """Валидация модели на видео или последовательности кадров с расчетом TPR и FDR."""
+    """ Пайплайн валидации.
+
+    Args:
+        model (_type_): объект наследник ModelWrapper (Yolo, RtDetr)
+        reader (_type_): объект наследник FrameReader (ImageReader, VideoReader, ImageSequenceReader)
+        ground_truth (dict): словарь с разметкой по кадрам, ключ - номер кадра, значение - список рамок (x1, y1, x2, y2)
+        iou_threshold (float, optional): порог для валидации IoU. Defaults to 0.5.
+        writer (_type_, optional): объект для записи результатов. Defaults to None.
+        max_frames (_type_, optional): максимальное количество обрабатываемых кадров. Defaults to None.
+        progress_every (int, optional): частота вывода прогресса. Defaults to 100.
+
+    Returns:
+        tuple[int, dict]: _description_
+    """
     total_tp = total_fp = total_fn = 0
     processed = 0
 

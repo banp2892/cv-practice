@@ -13,7 +13,7 @@ class ModelWrapper(ABC):
         """конструктор класса-обертки для модели детекции объектов
 
         Args:
-            models_dir (str, optional): строковое название модели. Defaults to "models".
+            models_dir (str, optional): путь к модели. Defaults to "models".
             conf_threshold (float, optional): порог уверенности. Defaults to 0.35.
             nms_threshold (float, optional): порог подавления максимумов (порог NMS). Defaults to 0.45.
 
