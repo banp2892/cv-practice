@@ -37,9 +37,9 @@ class ModelWrapper(ABC):
 
 
     def detect(self, frame): # пайплайн
-        self.set_input(frame)
-        output = self.inference()
-        return self.process_output(output, frame.shape)
+        self.set_input(frame) # предобработка входного кадра
+        output = self.inference() # прямой ход модели
+        return self.process_output(output, frame.shape) # постобработка 
 
 
     @abstractmethod
@@ -61,16 +61,16 @@ class Yolo(ModelWrapper):
 
     
     def set_input(self, frame: np.ndarray):
-        """_summary_
-
+        """Преобразование входного кадра в формат, подходящий для модели YOLO.
+            Требуется 640 на 640, BGR -> RGB, нормализация [0, 1], тензор (1, 3, 640, 640)
         Args:
-            frame (np.ndarray): _description_
+            frame (np.ndarray): кадр изображения.
         """
         height, width = frame.shape[:2]
         size = self.INPUT_SIZE
 
         # letterbox: масштабирование с сохранением пропорций + серые поля
-        gain = min(size / width, size / height)
+        gain = min(size / width, size / height) # коэффициент масштабирования
         new_width, new_height = round(width * gain), round(height * gain)
         resized = cv2.resize(frame, (new_width, new_height))
 
@@ -84,7 +84,7 @@ class Yolo(ModelWrapper):
             value=(114, 114, 114),
         )
 
-        # сохраняем параметры, чтобы в process_output вернуть координаты на исходный кадр
+        # сохраняем параметры масштабирования и смещения для обратного преобразования координат
         self._gain = gain
         self._left = left
         self._top = top
@@ -94,13 +94,30 @@ class Yolo(ModelWrapper):
         self.net.setInput(blob)
 
     def inference(self) -> np.ndarray:
-        output = self.net.forward()
+        """ Прямой ход модели Yolo26
+
+        Raises:
+            ValueError: не тот выход модели (ожидался (1, 300, 6))
+
+        Returns:
+            np.ndarray: выход модели в формате (1, 300, 6) - 300 строк по 6 значений: [x1, y1, x2, y2, score, class_id]
+        """
+        output = self.net.forward() # 
         if output.shape != (1, 300, 6):
             raise ValueError(f"Ожидался end-to-end выход (1, 300, 6), получен {output.shape}")
         return output
 
     
     def process_output(self, output: np.ndarray, frame_shape: tuple) -> list:
+        """ Постобработка Yolo26.
+
+        Args:
+            output (np.ndarray): выход модели в формате (1, 300, 6) - 300 строк по 6 значений: [x1, y1, x2, y2, score, class_id]
+            frame_shape (tuple): размер исходного кадра (height, width, channels)
+
+        Returns:
+            list: словарь для каждого найденного объекта.
+        """
         height, width = frame_shape[:2]
         results = []
 
@@ -112,7 +129,7 @@ class Yolo(ModelWrapper):
             if score < self.conf_threshold or int(class_id) != self.CAR_CLASS_ID:
                 continue
 
-            # переводим координаты с 640x640 обратно на исходный кадр
+            # переводим координаты прямоугольников с 640x640 обратно на исходный кадр
             x1 = (x1 - self._left) / self._gain
             x2 = (x2 - self._left) / self._gain
             y1 = (y1 - self._top) / self._gain
