@@ -37,7 +37,7 @@ class VideoReader(FrameReader):
         self.video_path = video_path
         if not os.path.exists(video_path):
             raise FileNotFoundError(f"Файл {video_path} не найден")
-        self.cap = cv2.VideoCapture(video_path) # объект для захвата видеофайла
+        self.cap = cv2.VideoCapture(video_path) # объект для захвата видеофайла - разрезает видео на кадры и выдает по очереди
         if not self.cap.isOpened():
             raise ValueError(f"Не удалось открыть видеофайл {video_path}")
 

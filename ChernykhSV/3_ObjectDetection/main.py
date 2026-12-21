@@ -3,11 +3,11 @@ import os
 import sys
 import time
 
-from pipelines import image_inference_pipeline, video_inference_pipeline, draw_rectangles
+from pipelines import image_inference_pipeline, video_inference_pipeline, validation_pipeline
 from model_wrapper import ACCESS_MODEL_NAME, create_model
 from frame_reader import ImageReader, VideoReader, ImageSequenceReader
 from frame_writer import FrameWriter
-from evaluation import load_ground_truth, calculate_frame_stats, calculate_metrics
+from evaluation import load_ground_truth
 
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".bmp")
 VIDEO_EXTENSIONS = (".mp4", ".avi", ".mov", ".mkv", ".webm")
@@ -74,40 +74,14 @@ def run_validation(model, reader, writer, args) -> tuple[int, dict]:
         raise ValueError("Для режима validation укажи --path-to-markers")
     ground_truth = load_ground_truth(args.path_to_markers, target_class="CAR")
 
-    total_tp = total_fp = total_fn = 0
-    processed = 0
-
-    try:
-        while True:
-            if args.max_frames is not None and processed >= args.max_frames:
-                break
-
-            frame = reader.read_frame()
-            if frame is None:
-                break
-
-            detections = model.detect(frame)
-            gt_boxes = ground_truth.get(processed, [])
-            tp, fp, fn = calculate_frame_stats(gt_boxes, detections, args.iou_threshold)
-            total_tp += tp
-            total_fp += fp
-            total_fn += fn
-
-            if processed % 100 == 0:
-                print(f"[frame {processed}] GT={len(gt_boxes)} det={len(detections)} TP={tp} FP={fp} FN={fn}")
-
-            if writer is not None:
-                writer.write(draw_rectangles(frame, detections), processed)
-
-            processed += 1
-    finally:
-        if hasattr(reader, "release"):
-            reader.release()
-        if writer is not None:
-            writer.release()
-
-    metrics = calculate_metrics(total_tp, total_fp, total_fn)
-    return processed, metrics
+    return validation_pipeline(
+        model,
+        reader,
+        ground_truth,
+        iou_threshold=args.iou_threshold,
+        writer=writer,
+        max_frames=args.max_frames,
+    )
 
 
 def main():

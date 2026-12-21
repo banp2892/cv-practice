@@ -10,6 +10,16 @@ import urllib.request # для скачивания модели из интер
 class ModelWrapper(ABC):
 
     def __init__(self, models_dir: str = "models", conf_threshold: float = 0.35, nms_threshold: float = 0.45):
+        """конструктор класса-обертки для модели детекции объектов
+
+        Args:
+            models_dir (str, optional): строковое название модели. Defaults to "models".
+            conf_threshold (float, optional): порог уверенности. Defaults to 0.35.
+            nms_threshold (float, optional): порог подавления максимумов (порог NMS). Defaults to 0.45.
+
+        Raises:
+            FileNotFoundError: _description_
+        """
         self.conf_threshold = conf_threshold
         self.nms_threshold = nms_threshold
         self.model_path = os.path.join(models_dir, self.MODEL_FILENAME)
