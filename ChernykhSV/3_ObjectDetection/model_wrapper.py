@@ -211,7 +211,125 @@ class RtDetr(ModelWrapper):
         return results
         
 
-ACCESS_MODEL_NAME = {'yolo': Yolo, "rtdetr": RtDetr}
+class Yolo11(ModelWrapper):
+    MODEL_FILENAME = "yolo11n.onnx"
+    INPUT_SIZE = 640
+    CAR_CLASS_ID = 2  # айдишник класса легковых автомобилей в датасете MS.COCO
+
+    def set_input(self, frame: np.ndarray):
+        """Преобразование входного кадра в формат, подходящий для модели YOLO11.
+            Требуется 640 на 640, BGR -> RGB, нормализация [0, 1], тензор (1, 3, 640, 640)
+        Args:
+            frame (np.ndarray): кадр изображения.
+        """
+        height, width = frame.shape[:2]
+        size = self.INPUT_SIZE
+
+        # letterbox: масштабирование с сохранением пропорций + серые поля
+        gain = min(size / width, size / height)  # коэффициент масштабирования
+        new_width, new_height = round(width * gain), round(height * gain)
+        resized = cv2.resize(frame, (new_width, new_height))
+
+        left = (size - new_width) // 2
+        top = (size - new_height) // 2
+        padded = cv2.copyMakeBorder(
+            resized,
+            top, size - new_height - top,
+            left, size - new_width - left,
+            cv2.BORDER_CONSTANT,
+            value=(114, 114, 114),
+        )
+
+        # сохраняем параметры масштабирования и смещения для обратного преобразования координат
+        self._gain = gain
+        self._left = left
+        self._top = top
+
+        # перевод в RGB, нормализация [0, 1] и сборка 4D-тензора (1, 3, 640, 640)
+        blob = cv2.dnn.blobFromImage(padded, 1 / 255.0, swapRB=True, crop=False)
+        self.net.setInput(blob)
+
+    def inference(self) -> np.ndarray:
+        """Прямой проход модели YOLO11n.
+
+        Raises:
+            ValueError: если форма выхода не (1, 84, 8400).
+
+        Returns:
+            np.ndarray: выход (1, 84, 8400) — 8400 кандидатов, по 84 значения:
+                        [cx, cy, w, h, p_class_0, ..., p_class_79].
+        """
+        output = self.net.forward()
+        if output.shape != (1, 84, 8400):
+            raise ValueError(f"Ожидался выход YOLO11 (1, 84, 8400), получен {output.shape}")
+        return output
+
+    def process_output(self, output: np.ndarray, frame_shape: tuple) -> list:
+        """Постобработка YOLO11n: декодирование, обратный letterbox и NMS."""
+        height, width = frame_shape[:2]
+
+        # (1, 84, 8400) -> (84, 8400) -> (8400, 84): каждая строка = один кандидат
+        predictions = output[0].T
+        class_scores = predictions[:, 4:]
+
+        # для каждого кандидата берем самый вероятный класс и его уверенность
+        class_ids = np.argmax(class_scores, axis=1)
+        scores = class_scores[np.arange(len(predictions)), class_ids]
+
+        # фильтр по классу 'car' (id=2) и порогу уверенности
+        mask = (class_ids == self.CAR_CLASS_ID) & (scores >= self.conf_threshold)
+
+        boxes_xywh = []
+        confidences = []
+
+        for row, score in zip(predictions[mask], scores[mask]):
+            cx, cy, w, h = row[:4]
+
+            # из [cx, cy, w, h] на холсте 640x640 -> [x1, y1, x2, y2] на исходном кадре
+            x1 = (cx - w / 2.0 - self._left) / self._gain
+            y1 = (cy - h / 2.0 - self._top) / self._gain
+            x2 = (cx + w / 2.0 - self._left) / self._gain
+            y2 = (cy + h / 2.0 - self._top) / self._gain
+
+            x1 = max(0, min(width, int(round(x1))))
+            x2 = max(0, min(width, int(round(x2))))
+            y1 = max(0, min(height, int(round(y1))))
+            y2 = max(0, min(height, int(round(y2))))
+
+            if x2 <= x1 or y2 <= y1:
+                continue
+
+            # cv2.dnn.NMSBoxes ожидает формат [x, y, w, h]
+            boxes_xywh.append([x1, y1, x2 - x1, y2 - y1])
+            confidences.append(float(score))
+
+        if not boxes_xywh:
+            return []
+
+        # Подавление немаксимумов (NMS) с реальным использованием self.nms_threshold
+        indices = cv2.dnn.NMSBoxes(
+            boxes_xywh,
+            confidences,
+            score_threshold=self.conf_threshold,
+            nms_threshold=self.nms_threshold,
+        )
+        if len(indices) == 0:
+            return []
+
+        results = []
+        for idx in np.array(indices).reshape(-1):
+            x, y, bw, bh = boxes_xywh[idx]
+            results.append({
+                "box": (x, y, x + bw, y + bh),
+                "confidence": confidences[idx],
+                "class_id": self.CAR_CLASS_ID,
+                "class_name": "car",
+            })
+
+        return results
+
+
+ACCESS_MODEL_NAME = {'yolo': Yolo, 'yolo11': Yolo11, "rtdetr": RtDetr}
 
 def create_model(model_name:str, conf_threshold: float = 0.35, nms_threshold: float = 0.45) -> ModelWrapper:
     model_class = ACCESS_MODEL_NAME[model_name]

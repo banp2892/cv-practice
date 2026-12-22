@@ -194,6 +194,51 @@
 ]
 ```
 
+### Ultralytics YOLO11n. Одностадийная CNN с внешним NMS.
+#### Краткое описание.
+Обучалась на квадратных изображениях размером `640x640`. Буква `n` - самая легкая и быстрая в линейке.
+Является одностадийным детектором объектов: за один проход предсказывает координаты и вероятности классов для `8400` позиций сетки. В отличие от `YOLO26n` и `RT-DETR-L`, не является end-to-end (NMS-free) моделью, поэтому для удаления дублирующихся рамок в постобработке применяется внешний алгоритм NMS (`cv2.dnn.NMSBoxes`) с параметром `--nms-threshold`.
+Модель предобучена на стандартном датасете `MS COCO`, в котором `80 классов` объектов.
+`YOLO11n summary (fused): 100 layers, 2,616,248 parameters, 0 gradients, 6.5 GFLOPs`.
+
+#### Вход модели. Предобработка.
+==На входе: (H, W, 3), BGR, [0, 255]==
+Модель ожидает 4D-тензор формы `(1, 3, 640, 640)` (`float32`, порядок каналов `RGB`, значения пикселей нормированы в диапазоне `[0, 1]`).
+Так как OpenCV читает изображения в формате BGR, перед подачей в сеть в методе `Yolo11.set_input()` выполняются следующие шаги:
+1. Исходное изображение масштабируем до нужного размера, без сжатия (letterbox).
+2. Пустые области заполняем серым цветом `(114, 114, 114)`.
+3. Меняем местами каналы, нормализуем значения каналов цвета, переставляем оси `(H, W, C) -> (C, H, W)` и добавляем ось батча -> `(1, 3, 640, 640)`.
+==На выходе: (1, 3, 640, 640), RGB, [0, 1]==
+
+#### Прямой ход модели.
+==На входе: (1, 3, 640, 640), RGB, [0, 1]==
+Модель берёт входной тензор `blob` `(1, 3, 640, 640)`, который мы положили через `self.net.setInput(blob)`, прогоняет его по всем слоям `.onnx`-модели от входа к выходу и возвращает результат в виде `np.ndarray`.
+==На выходе: (1, 84, 8400)==
+- `1` - размер батча;
+- `84` - 4 координаты `[cx, cy, w, h]` + 80 вероятностей классов MS COCO (отдельного `objectness` нет);
+- `8400` - 8400 кандидатных предсказаний на разных масштабах сетки.
+
+#### Постобработка. Выход модели.
+==На входе: (1, 84, 8400)==
+- Транспонируем выход `(84, 8400) -> (8400, 84)`, чтобы каждая строка описывала одного кандидата.
+- Для каждого кандидата выбираем самый вероятный класс (`np.argmax`) и его уверенность.
+- Фильтруем по нужному классу (`car`, `class_id = 2`) и порогу уверенности (`>= conf_threshold`).
+- Переводим координаты из `[cx, cy, w, h]` на холсте `640x640` в углы `[x1, y1, x2, y2]` на исходном кадре (обратный letterbox).
+- Обрезаем вышедшие за границы прямоугольники и отбрасываем пустые/сломанные рамки.
+- Переводим рамки в формат `[x, y, w, h]` и выполняем подавление немаксимумов `cv2.dnn.NMSBoxes` с порогами `conf_threshold` и `nms_threshold`.
+- Записываем оставшиеся рамки в виде словаря, описывающего один прямоугольник.
+==На выходе: список словарей (по одному словарю на каждую найденную машину)==
+``` python
+[
+    {
+        "box": (x1, y1, x2, y2),      # tuple[int, int, int, int] - углы рамки в пикселях исходного кадра
+        "confidence": float(score),   # float - уверенность модели от 0.0 до 1.0
+        "class_id": int(class_id),    # int - индекс класса (2 для car в MS COCO)
+        "class_name": "car",          # str - текстовое название класса
+    },
+    # ... ещё словари, если машин несколько
+]
+```
 
 
 ## Собираемые метрики.
@@ -225,9 +270,8 @@ pip install -r requirements.txt
 
 ### Скачивание используемых моделей:
 
-#### Скачивание Yolo:
+#### Скачивание YOLO26n:
 ``` bash
-# Ставим CLI и инструменты для ONNX (один раз)
 pip install ultralytics onnx onnxslim
 
 # Скачиваем yolo26n.pt и сразу экспортируем в ONNX с выходом (1, 300, 6)
@@ -239,7 +283,7 @@ Move-Item yolo26n.onnx models\yolo26n.onnx -Force
 Remove-Item yolo26n.pt
 ```
 
-#### Скачивание RT-DETR:
+#### Скачивание RT-DETR-L:
 ``` bash
 pip install ultralytics onnx onnxslim
 
@@ -251,9 +295,17 @@ Move-Item rtdetr-l.onnx models\rtdetr-l.onnx -Force
 Remove-Item rtdetr-l.pt
 ```
 
-#### Скачивание модели x:
+#### Скачивание модели YOLO11n:
 ``` bash
+pip install ultralytics onnx onnxslim
 
+# Скачиваем yolo11n.pt и экспортируем в ONNX (будем использовать внешний nms)
+yolo export model=yolo11n.pt format=onnx imgsz=640 nms=False
+
+# Переносим готовый .onnx в папку models и удаляем лишний .pt
+mkdir models -Force
+Move-Item yolo11n.onnx models\yolo11n.onnx -Force
+Remove-Item yolo11n.pt
 ```
 
 ### Запуск.
@@ -268,6 +320,15 @@ python main.py --mode test --model yolo --input car_detection_dataset\imgs_MOV03
 # YOLO26n сохранить в папку (появится output\yolo_frames\frame_000000.jpg)
 python main.py --mode test --model yolo --input car_detection_dataset\imgs_MOV03478\000000.jpg --output output\yolo_frames --confidence-threshold 0.5
 
+# YOLO11n без сохранения (только вывод боксов в консоль)
+python main.py --mode test --model yolo11 --input car_detection_dataset\imgs_MOV03478\000000.jpg --confidence-threshold 0.5 --nms-threshold 0.4
+
+# YOLO11n сохранить в конкретный файл
+python main.py --mode test --model yolo11 --input car_detection_dataset\imgs_MOV03478\000000.jpg --output output\yolo11_img.jpg --confidence-threshold 0.5 --nms-threshold 0.4
+
+# YOLO11n сохранить в папку (появится output\yolo11_frames\frame_000000.jpg)
+python main.py --mode test --model yolo11 --input car_detection_dataset\imgs_MOV03478\000000.jpg --output output\yolo11_frames --confidence-threshold 0.5 --nms-threshold 0.4
+
 # RT-DETR-L сохранить в конкретный файл
 python main.py --mode test --model rtdetr --input car_detection_dataset\imgs_MOV03478\000000.jpg --output output\rtdetr_img.jpg --confidence-threshold 0.5
 ```
@@ -279,6 +340,12 @@ python main.py --mode test --model yolo --input car_detection_dataset\imgs_MOV03
 
 # YOLO26n - папка -> видео .mp4
 python main.py --mode test --model yolo --input car_detection_dataset\imgs_MOV03478 --output output\yolo_from_dir.mp4 --confidence-threshold 0.5
+
+# YOLO11n - папка -> папка кадров
+python main.py --mode test --model yolo11 --input car_detection_dataset\imgs_MOV03478 --output output\yolo11_seq --confidence-threshold 0.5 --nms-threshold 0.4
+
+# YOLO11n - папка -> видео .mp4
+python main.py --mode test --model yolo11 --input car_detection_dataset\imgs_MOV03478 --output output\yolo11_from_dir.mp4 --confidence-threshold 0.5 --nms-threshold 0.4
 
 # RT-DETR-L - папка -> видео .mp4
 python main.py --mode test --model rtdetr --input car_detection_dataset\imgs_MOV03478 --output output\rtdetr_from_dir.mp4 --confidence-threshold 0.5
@@ -295,6 +362,12 @@ python main.py --mode test --model yolo --input output_video.mp4 --output output
 # YOLO26n - видео -> папка кадров
 python main.py --mode test --model yolo --input output_video.mp4 --output output\yolo_video_frames --confidence-threshold 0.5
 
+# YOLO11n - видео -> видео
+python main.py --mode test --model yolo11 --input output_video.mp4 --output output\yolo11_video.mp4 --confidence-threshold 0.5 --nms-threshold 0.4
+
+# YOLO11n - видео -> папка кадров
+python main.py --mode test --model yolo11 --input output_video.mp4 --output output\yolo11_video_frames --confidence-threshold 0.5 --nms-threshold 0.4
+
 # RT-DETR-L - видео -> видео
 python main.py --mode test --model rtdetr --input output_video.mp4 --output output\rtdetr_video.mp4 --confidence-threshold 0.5
 ```
@@ -310,6 +383,15 @@ python main.py --mode validation --model yolo --input car_detection_dataset\imgs
 # YOLO26n - метрики + сохранение кадров в папку
 python main.py --mode validation --model yolo --input car_detection_dataset\imgs_MOV03478 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --output output\val_yolo_seq --confidence-threshold 0.5 --iou-threshold 0.5
 
+# YOLO11n - только метрики
+python main.py --mode validation --model yolo11 --input car_detection_dataset\imgs_MOV03478 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --confidence-threshold 0.5 --nms-threshold 0.4 --iou-threshold 0.5
+
+# YOLO11n - метрики + сохранение видео
+python main.py --mode validation --model yolo11 --input car_detection_dataset\imgs_MOV03478 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --output output\val_yolo11.mp4 --confidence-threshold 0.5 --nms-threshold 0.4 --iou-threshold 0.5
+
+# YOLO11n - метрики + сохранение кадров в папку
+python main.py --mode validation --model yolo11 --input car_detection_dataset\imgs_MOV03478 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --output output\val_yolo11_seq --confidence-threshold 0.5 --nms-threshold 0.4 --iou-threshold 0.5
+
 # RT-DETR-L - только метрики
 python main.py --mode validation --model rtdetr --input car_detection_dataset\imgs_MOV03478 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --confidence-threshold 0.5 --iou-threshold 0.5
 
@@ -324,6 +406,12 @@ python main.py --mode validation --model yolo --input output_video.mp4 --path-to
 
 # YOLO26n - видео + разметка + сохранение видео
 python main.py --mode validation --model yolo --input output_video.mp4 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --output output\val_yolo_vid.mp4 --confidence-threshold 0.5 --iou-threshold 0.5
+
+# YOLO11n - видео + разметка (без сохранения)
+python main.py --mode validation --model yolo11 --input output_video.mp4 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --confidence-threshold 0.5 --nms-threshold 0.4 --iou-threshold 0.5
+
+# YOLO11n - видео + разметка + сохранение видео
+python main.py --mode validation --model yolo11 --input output_video.mp4 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --output output\val_yolo11_vid.mp4 --confidence-threshold 0.5 --nms-threshold 0.4 --iou-threshold 0.5
 
 # RT-DETR-L - видео + разметка (без сохранения)
 python main.py --mode validation --model rtdetr --input output_video.mp4 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --confidence-threshold 0.5 --iou-threshold 0.5
