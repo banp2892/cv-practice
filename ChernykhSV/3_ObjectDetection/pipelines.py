@@ -83,7 +83,7 @@ def validation_pipeline(
     """ Пайплайн валидации.
 
     Args:
-        model (_type_): объект наследник ModelWrapper (Yolo, RtDetr)
+        model (_type_): объект наследник ModelWrapper (Yolo26, Yolo11, RtDetr)
         reader (_type_): объект наследник FrameReader (ImageReader, VideoReader, ImageSequenceReader)
         ground_truth (dict): словарь с разметкой по кадрам, ключ - номер кадра, значение - список рамок (x1, y1, x2, y2)
         iou_threshold (float, optional): порог для валидации IoU. Defaults to 0.5.

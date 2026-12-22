@@ -26,7 +26,7 @@ def cli_parse_argument():
         "--model",
         type=str,
         choices=list(ACCESS_MODEL_NAME.keys()),
-        default="yolo",
+        default="yolo26",
         help="Выбор модели детектирования",
     )
     parser.add_argument("--path-to-markers", type=str, help="Путь к файлу разметки mov03478_bboxes.txt")

@@ -52,7 +52,7 @@ class ModelWrapper(ABC):
     def process_output(self): # постобработка
         pass
     
-class Yolo(ModelWrapper):
+class Yolo26(ModelWrapper):
     MODEL_FILENAME = "yolo26n.onnx"
     INPUT_SIZE = 640
     CAR_CLASS_ID = 2 # айдишник класса легковых автомобилей в датасете MS.COCO
@@ -329,7 +329,7 @@ class Yolo11(ModelWrapper):
         return results
 
 
-ACCESS_MODEL_NAME = {'yolo': Yolo, 'yolo11': Yolo11, "rtdetr": RtDetr}
+ACCESS_MODEL_NAME = {'yolo26': Yolo26, 'yolo11': Yolo11, "rtdetr": RtDetr}
 
 def create_model(model_name:str, conf_threshold: float = 0.35, nms_threshold: float = 0.45) -> ModelWrapper:
     model_class = ACCESS_MODEL_NAME[model_name]

@@ -251,6 +251,32 @@
 - Показатель числа истинных срабатываний (`TPR`, true positive rate) - отношение количества правильно обнаруженных объектов `TP` к общему числу размеченных объектов `TP + FN`: `TPR = TP / (TP + FN)`. Чем лучше модель, тем ближе `TPR -> 1` (100%): меньше пропусков (`FN -> 0`). Совпадает с полнотой (`Recall`).
 - Показатель числа ложных срабатываний (`FDR`, false detection rate) - отношение количества ложных срабатываний `FP` к общему числу срабатываний детектора `TP + FP`: `FDR = FP / (TP + FP)`. Чем лучше модель, тем ближе `FDR -> 0` (0%): меньше ложных рамок (`FP -> 0`). Связан с точностью как `Precision = 1 - FDR`.
 
+
+## Результаты экспериментов.
+
+### Сравнение моделей на полном датасете MOV03478 (3456 кадров, 19324 автомобиля класса CAR)
+
+Все три модели протестированы на CPU (OpenCV 5.1.0, `cv2.dnn.ENGINE_OPENCV`) с одинаковыми порогами по умолчанию: `confidence-threshold = 0.5`, `iou-threshold = 0.5` (для `yolo11` также `nms-threshold = 0.4`).
+
+| Модель | Файл весов | TP | FP | FN | TPR | FDR | Время (с) | FPS |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| YOLO26n (`yolo26`) | `yolo26n.onnx` (9.48 МБ) | 17 412 | 2 714 | 1 912 | 90.11% (0.9011) | 13.49% (0.1349) | 131.85 | 26.21 |
+| YOLO11n (`yolo11`) | `yolo11n.onnx` (10.24 МБ) | 17 417 | 2 689 | 1 907 | 90.13% (0.9013) | 13.37% (0.1337) | 126.89 | 27.24 |
+| RT-DETR-L (`rtdetr`) | `rtdetr-l.onnx` (125.56 МБ) | 18 045 | 2 164 | 1 279 | 93.38% (0.9338) | 10.71% (0.1071) | 1262.37 | 2.74 |
+
+### Выводы: когда какую модель лучше использовать
+
+1. RT-DETR-L (`rtdetr`, гибридный трансформер, end-to-end) - лучший выбор по качеству.
+   На всём датасете показала максимальный TPR (93.38%) и минимальный FDR (10.71%): нашла на 628 автомобилей больше, чем YOLO11n, и на 633 больше, чем YOLO26n, при этом выдала на 525-550 ложных рамок меньше. Подходит для оффлайн-анализа видео, разметки данных и задач, где критична точность и допустима невысокая скорость (на CPU - 2.74 FPS, полный прогон занял ~21 минуту).
+
+2. YOLO11n (`yolo11`, одностадийная CNN с внешним NMS) - лучший выбор по скорости и балансу на CPU.
+   Показала максимальную скорость (27.24 FPS), при этом качество чуть лучше, чем у YOLO26n (TPR = 90.13%, FDR = 13.37%). Оптимальна для работы с видеопотоком в реальном времени на CPU, особенно когда нужен явный контроль порога подавления дубликатов (`--nms-threshold`).
+
+3. YOLO26n (`yolo26`, одностадийная CNN, end-to-end / NMS-free) - лучший выбор для простого развёртывания и edge-устройств.
+   Обеспечивает практически то же качество и скорость, что и YOLO11n (TPR = 90.11%, FDR = 13.49%, 26.21 FPS), но имеет самый маленький вес файла (9.48 МБ) и максимально простую постобработку без внешнего алгоритма NMS.
+
+Общий вывод: для максимального качества при отсутствии ограничений по времени выбирается RT-DETR-L; для обработки видео в реальном времени на CPU - YOLO11n (или YOLO26n, если важнее минимальный размер модели и отсутствие внешнего NMS).
+
 ## Запуск.
 
 ### Установка зависимостей в виртуальное окружение.
@@ -312,13 +338,13 @@ Remove-Item yolo11n.pt
 #### TEST. Запуск на одном изображении
 ``` bash
 # YOLO26n без сохранения (только вывод боксов в консоль)
-python main.py --mode test --model yolo --input car_detection_dataset\imgs_MOV03478\000000.jpg --confidence-threshold 0.5
+python main.py --mode test --model yolo26 --input car_detection_dataset\imgs_MOV03478\000000.jpg --confidence-threshold 0.5
 
 # YOLO26n сохранить в конкретный файл
-python main.py --mode test --model yolo --input car_detection_dataset\imgs_MOV03478\000000.jpg --output output\yolo_img.jpg --confidence-threshold 0.5
+python main.py --mode test --model yolo26 --input car_detection_dataset\imgs_MOV03478\000000.jpg --output output\yolo_img.jpg --confidence-threshold 0.5
 
 # YOLO26n сохранить в папку (появится output\yolo_frames\frame_000000.jpg)
-python main.py --mode test --model yolo --input car_detection_dataset\imgs_MOV03478\000000.jpg --output output\yolo_frames --confidence-threshold 0.5
+python main.py --mode test --model yolo26 --input car_detection_dataset\imgs_MOV03478\000000.jpg --output output\yolo_frames --confidence-threshold 0.5
 
 # YOLO11n без сохранения (только вывод боксов в консоль)
 python main.py --mode test --model yolo11 --input car_detection_dataset\imgs_MOV03478\000000.jpg --confidence-threshold 0.5 --nms-threshold 0.4
@@ -336,10 +362,10 @@ python main.py --mode test --model rtdetr --input car_detection_dataset\imgs_MOV
 #### TEST. Папка с кадрами.
 ``` bash
 # YOLO26n - папка -> папка кадров
-python main.py --mode test --model yolo --input car_detection_dataset\imgs_MOV03478 --output output\yolo_seq --confidence-threshold 0.5
+python main.py --mode test --model yolo26 --input car_detection_dataset\imgs_MOV03478 --output output\yolo_seq --confidence-threshold 0.5
 
 # YOLO26n - папка -> видео .mp4
-python main.py --mode test --model yolo --input car_detection_dataset\imgs_MOV03478 --output output\yolo_from_dir.mp4 --confidence-threshold 0.5
+python main.py --mode test --model yolo26 --input car_detection_dataset\imgs_MOV03478 --output output\yolo_from_dir.mp4 --confidence-threshold 0.5
 
 # YOLO11n - папка -> папка кадров
 python main.py --mode test --model yolo11 --input car_detection_dataset\imgs_MOV03478 --output output\yolo11_seq --confidence-threshold 0.5 --nms-threshold 0.4
@@ -357,10 +383,10 @@ python main.py --mode test --model rtdetr --input car_detection_dataset\imgs_MOV
 #### TEST. Видео.
 ``` bash
 # YOLO26n - видео -> видео
-python main.py --mode test --model yolo --input output_video.mp4 --output output\yolo_video.mp4 --confidence-threshold 0.5
+python main.py --mode test --model yolo26 --input output_video.mp4 --output output\yolo_video.mp4 --confidence-threshold 0.5
 
 # YOLO26n - видео -> папка кадров
-python main.py --mode test --model yolo --input output_video.mp4 --output output\yolo_video_frames --confidence-threshold 0.5
+python main.py --mode test --model yolo26 --input output_video.mp4 --output output\yolo_video_frames --confidence-threshold 0.5
 
 # YOLO11n - видео -> видео
 python main.py --mode test --model yolo11 --input output_video.mp4 --output output\yolo11_video.mp4 --confidence-threshold 0.5 --nms-threshold 0.4
@@ -375,13 +401,13 @@ python main.py --mode test --model rtdetr --input output_video.mp4 --output outp
 #### VALIDATION. Папка с кадрами.
 ``` bash
 # YOLO26n - только метрики
-python main.py --mode validation --model yolo --input car_detection_dataset\imgs_MOV03478 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --confidence-threshold 0.5 --iou-threshold 0.5
+python main.py --mode validation --model yolo26 --input car_detection_dataset\imgs_MOV03478 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --confidence-threshold 0.5 --iou-threshold 0.5
 
 # YOLO26n - метрики + сохранение видео
-python main.py --mode validation --model yolo --input car_detection_dataset\imgs_MOV03478 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --output output\val_yolo.mp4 --confidence-threshold 0.5 --iou-threshold 0.5
+python main.py --mode validation --model yolo26 --input car_detection_dataset\imgs_MOV03478 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --output output\val_yolo.mp4 --confidence-threshold 0.5 --iou-threshold 0.5
 
 # YOLO26n - метрики + сохранение кадров в папку
-python main.py --mode validation --model yolo --input car_detection_dataset\imgs_MOV03478 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --output output\val_yolo_seq --confidence-threshold 0.5 --iou-threshold 0.5
+python main.py --mode validation --model yolo26 --input car_detection_dataset\imgs_MOV03478 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --output output\val_yolo_seq --confidence-threshold 0.5 --iou-threshold 0.5
 
 # YOLO11n - только метрики
 python main.py --mode validation --model yolo11 --input car_detection_dataset\imgs_MOV03478 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --confidence-threshold 0.5 --nms-threshold 0.4 --iou-threshold 0.5
@@ -402,10 +428,10 @@ python main.py --mode validation --model rtdetr --input car_detection_dataset\im
 #### VALIDATION. Видео.
 ``` bash
 # YOLO26n - видео + разметка (без сохранения)
-python main.py --mode validation --model yolo --input output_video.mp4 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --confidence-threshold 0.5 --iou-threshold 0.5
+python main.py --mode validation --model yolo26 --input output_video.mp4 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --confidence-threshold 0.5 --iou-threshold 0.5
 
 # YOLO26n - видео + разметка + сохранение видео
-python main.py --mode validation --model yolo --input output_video.mp4 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --output output\val_yolo_vid.mp4 --confidence-threshold 0.5 --iou-threshold 0.5
+python main.py --mode validation --model yolo26 --input output_video.mp4 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --output output\val_yolo_vid.mp4 --confidence-threshold 0.5 --iou-threshold 0.5
 
 # YOLO11n - видео + разметка (без сохранения)
 python main.py --mode validation --model yolo11 --input output_video.mp4 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --confidence-threshold 0.5 --nms-threshold 0.4 --iou-threshold 0.5
@@ -418,4 +444,9 @@ python main.py --mode validation --model rtdetr --input output_video.mp4 --path-
 
 # RT-DETR-L - видео + разметка + сохранение видео
 python main.py --mode validation --model rtdetr --input output_video.mp4 --path-to-markers car_detection_dataset\mov03478_bboxes.txt --output output\val_rtdetr_vid.mp4 --confidence-threshold 0.5 --iou-threshold 0.5
+```
+
+#### Костыльное склеивание картинок в видео.
+``` bash
+python main.py --mode test --model yolo11 --input car_detection_dataset\imgs_MOV03478 --output output_video.mp4 --confidence-threshold 1.1
 ```
