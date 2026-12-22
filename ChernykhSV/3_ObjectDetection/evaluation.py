@@ -35,7 +35,16 @@ def load_ground_truth(path: str, target_class: str = "CAR") -> dict:
 
 
 def iou(box_a: tuple, box_b: tuple) -> float:
-    """Вычисляет Intersection over Union для двух рамок (x1, y1, x2, y2)."""
+    """ Вычисляет отношение пересечения прямоугольников к их объединению.
+
+    Args:
+        box_a (tuple): координаты первого прямоугольника (x1, y1, x2, y2)
+        box_b (tuple): координаты второго прямоугольника (x1, y1, x2, y2)
+
+    Returns:
+        float: отношение пересечения к объединению
+    """
+
     ax1, ay1, ax2, ay2 = box_a
     bx1, by1, bx2, by2 = box_b
 
@@ -46,14 +55,14 @@ def iou(box_a: tuple, box_b: tuple) -> float:
 
     inter_w = max(0.0, inter_x2 - inter_x1)
     inter_h = max(0.0, inter_y2 - inter_y1)
-    inter_area = inter_w * inter_h
+    inter_area = inter_w * inter_h # пересечение прямоугольников
 
     if inter_area <= 0.0:
         return 0.0
 
     area_a = max(0.0, ax2 - ax1) * max(0.0, ay2 - ay1)
     area_b = max(0.0, bx2 - bx1) * max(0.0, by2 - by1)
-    union = area_a + area_b - inter_area
+    union = area_a + area_b - inter_area # объединение прямоугольников без пересечения
 
     return inter_area / union if union > 0.0 else 0.0
 
@@ -64,9 +73,17 @@ def calculate_frame_stats(
     iou_threshold: float = 0.5,
 ) -> tuple:
     """Подсчитывает (TP, FP, FN) для одного кадра.
+    TP - количество найденных объектов
+    FP - количество ложных срабатываний
+    FN - количество пропущенных объектов
 
-    Детекции сортируются по убыванию уверенности; каждой ищется
-    незанятая рамка из разметки с максимальным IoU >= iou_threshold.
+    Args:
+        gt_boxes (list): размеченные рамки (x1, y1, x2, y2) для кадра 
+        detections (list): детекции (x1, y1, x2, y2) для кадра
+        iou_threshold (float, optional): порог IoU для считывания детекции как истинноположительной. Defaults to 0.5.
+
+    Returns:
+        tuple: (TP, FP, FN) для одного кадра
     """
     matched_gt = [False] * len(gt_boxes)
     tp = 0
@@ -88,12 +105,21 @@ def calculate_frame_stats(
             tp += 1
 
     fp = len(detections) - tp
-    fn = sum(1 for used in matched_gt if not used)
+    fn = len(gt_boxes) - tp
     return tp, fp, fn
 
 
 def calculate_metrics(tp: int, fp: int, fn: int) -> dict:
-    """Вычисляет итоговые метрики TPR и FDR."""
+    """ Вычисляем TPR FDR по tp fp fn
+
+    Args:
+        tp (int): количество верно обнаруженных объектов
+        fp (int): количество ложных срабатываний
+        fn (int): количество пропущенных объектов
+
+    Returns:
+        dict: TPR и FDR
+    """
     tpr = tp / (tp + fn) if (tp + fn) > 0 else 0.0
     fdr = fp / (tp + fp) if (tp + fp) > 0 else 0.0
     return {
